@@ -95,7 +95,7 @@ function autoBackup(tool: string, input: any, cwd?: string): string[] {
       if (t === "~" || t.startsWith("~/")) t = HOME + t.slice(1)
       return t.startsWith("/") ? join(t) : join(dir, t)
     }
-    if (/^(edit|write|patch|multiedit)$/.test(tool) || /^filesystem_(write_file|edit_file|move_file)$/.test(tool)) {
+    if (/^(edit|write|patch|multiedit|edit_lines)$/.test(tool) || /^filesystem_(write_file|edit_file|move_file)$/.test(tool)) {
       for (const k of ["path", "filePath", "file_path", "source", "destination"]) {
         const v = input[k]
         if (typeof v !== "string" || !v) continue

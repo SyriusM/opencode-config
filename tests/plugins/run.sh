@@ -28,6 +28,7 @@ cp "$PLUGINS/danger-guard/index.ts" "$WORK/danger-guard.ts"
 cp "$PLUGINS/work-mode/index.ts" "$WORK/work-mode.ts"
 cp "$PLUGINS/auto-thinking/index.ts" "$WORK/auto-thinking.ts"
 cp "$PLUGINS/adversary-guard/index.ts" "$WORK/adversary-guard.ts"
+cp "$PLUGINS/edit-lines/lines.ts" "$WORK/edit-lines.ts"
 
 run() {
   local name=$1 out
@@ -42,7 +43,7 @@ run() {
 }
 
 run cases "${NODE[@]}" "$HERE/cases.test.mjs" "$WORK/tool-input-fix.ts" "$HERE/cases.json"
-for t in hint-text invisible-ws loop-escalation nochanges-stop nonblockable-deliver read-first-hint shell-syntax-note similar-name; do
+for t in hint-text invisible-ws multi-match-hint block-note loop-escalation nochanges-stop nonblockable-deliver read-first-hint shell-syntax-note similar-name; do
   run "$t" "${NODE[@]}" "$HERE/$t.test.mjs" "$WORK/tool-input-fix.ts"
 done
 run no-call-guard "${NODE[@]}" "$HERE/no-call-guard.test.mjs" "$WORK/no-call-guard.ts"
@@ -53,6 +54,7 @@ run danger-guard "${NODE[@]}" "$HERE/danger-guard.test.mjs" "$WORK/danger-guard.
 run work-mode "${NODE[@]}" "$HERE/work-mode.test.mjs" "$WORK/work-mode.ts"
 run auto-thinking "${NODE[@]}" "$HERE/auto-thinking.test.mjs" "$WORK/auto-thinking.ts"
 run adversary-guard "${NODE[@]}" "$HERE/adversary-guard.test.mjs" "$WORK/adversary-guard.ts"
+run edit-lines "${NODE[@]}" "$HERE/edit-lines.test.mjs" "$WORK/edit-lines.ts"
 run freecode-tune python3 "$HERE/../freecode-tune.test.py"
 run freecode python3 "$HERE/../freecode.test.py"
 exit $fail

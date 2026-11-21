@@ -57,7 +57,7 @@ export default {
     await ctx.tool.hook("execute.after", (ev: any) => {
       try {
         const tool = String(ev.tool ?? "")
-        if (!/^(write|edit|multiedit)$/.test(tool)) return
+        if (!/^(write|edit|multiedit|edit_lines)$/.test(tool)) return
         if (ev.status === "error" || ev.result?.metadata?.error === true) return
         let fp = String(ev.input?.filePath ?? ev.input?.path ?? "")
         if (!/\.py$/i.test(fp)) return

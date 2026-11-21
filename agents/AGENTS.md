@@ -39,7 +39,7 @@ Small question (one fact, one command) → skip options and plan, just answer. T
 ## Code Editing
 - Read the target fragment from disk before patching; never edit from memory.
 - `edit`: 3–5 unique context lines; one change per call; preserve syntax.
-- `edit` "oldString not found" → read the file, use a short unique fragment. Failed 2× → stop + summary.
+- `edit` "oldString not found" → read the file, use a short unique fragment. Indentation with TABs, NBSP or trailing spaces, or the hint shows "INVISIBLE CHARACTERS" → do NOT retype it: use `edit_lines` (line numbers from read + firstLine), it keeps the whitespace. Failed 2× → stop + summary.
 - After editing run a real check (`bash -n`, `python3 -m py_compile`, `npx tsc --noEmit`, tests) and show its output.
 - Website (HTML/CSS/JS) changed → run `site-lint DIR` and fix every ERROR before reporting done.
 

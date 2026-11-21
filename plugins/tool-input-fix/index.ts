@@ -392,7 +392,18 @@ const similarLines = (path: unknown, oldString: unknown): string | undefined => 
   const n = oldString.split("\n").length
   const fragment = lines.slice(i, i + Math.min(n, 8)).join("\n")
   return `HINT: in the file (line ${i + 1}) this fragment looks exactly like this — copy it with this indentation as oldString:\n${fragment.slice(0, 1500)}` +
-    (invisibleWsNote(fragment.slice(0, 1500), i + 1) ?? "")
+    (invisibleWsNote(fragment.slice(0, 1500), i + 1) ?? "") +
+    editLinesSuggestion(path, i + 1, i + Math.min(n, 8), lines[i], lines[i + Math.min(n, 8) - 1])
+}
+
+// 11-21: the edit_lines tool (plugin edit-lines) was available in task 30, but after "Could not find oldString" the
+// model never switched to it (3/3 runs kept retyping invisible characters with edit). Name it right here, with the numbers.
+const editLinesSuggestion = (path: string, start: number, end: number, first: string, last: string): string => {
+  if (process.env.EDIT_LINES === "off") return ""
+  const q = (s: string) => JSON.stringify(s.trim().slice(0, 80))
+  return `\nEASIER (no need to copy whitespace): call edit_lines with path ${JSON.stringify(path)}, startLine: ${start}, endLine: ${end}, ` +
+    `firstLine: ${q(first)}${end > start ? `, lastLine: ${q(last)}` : ""}, newText = the ${end - start + 1} new line(s). ` +
+    `Each replaced line keeps its original indentation, and NBSP or trailing spaces in the parts you do not change stay as they are in the file.`
 }
 
 // 11-21 (db 10-20..11-21): after the exact-fragment HINT models still failed when the fragment had characters
@@ -451,12 +462,60 @@ export const multiMatchHint = (path: unknown, oldString: unknown): string | unde
     let j = i - 1
     while (j >= 0 && j >= i - 12 && (count.get(lines[j]) !== 1 || !lines[j].trim())) j--
     if (j < 0 || j < i - 12) continue
-    spots.push(`- linia ${i + 1}:\n${lines.slice(j, i + n).join("\n").slice(0, 600)}`)
+    spots.push(`- line ${i + 1}:\n${lines.slice(j, i + n).join("\n").slice(0, 600)}` + editLinesCall(path, i, n, lines))
   }
   if (!spots.length) return
   return `HINT: this oldString occurs in the file several times. Add the lines above to oldString, up to one ` +
     `that occurs in the file only once — pick the spot you need to change and copy its whole fragment:\n${spots.join("\n")}\n` +
+    `Each spot belongs to the block whose unique line is ABOVE it (shown first). A unique line BELOW the spot (e.g. the next heading) ` +
+    `belongs to the NEXT block — anchoring on it edits the wrong spot.\n` +
     `Do NOT use replaceAll if the change concerns only some of these spots — change each with a separate edit.`
+}
+
+// 11-21 task 30 r3: after "Found multiple matches" the model anchored on the NEXT card's heading and edited the wrong card.
+// With line numbers per spot it can pick the spot by number instead.
+const editLinesCall = (path: string, i: number, n: number, lines: string[]): string => {
+  if (process.env.EDIT_LINES === "off") return ""
+  const end = i + n
+  const q = (s: string) => JSON.stringify((s ?? "").trim().slice(0, 80))
+  return `\n  or: edit_lines path ${JSON.stringify(path)}, startLine: ${i + 1}, endLine: ${end}, firstLine: ${q(lines[i])}` +
+    (end > i + 1 ? `, lastLine: ${q(lines[end - 1])}` : "")
+}
+
+// 11-21 task 30 r3: a successful edit landed in the wrong card (model anchored on the NEXT card's heading) and the
+// model reported "ALL OK". After a successful edit, name the block it landed in — only where the file repeats
+// structure around the edit. Same logic as blockLabel in edit-lines/lines.ts (kept separate: plugins are self-contained).
+const BLOCK_HEAD = /<h[1-6]\b|^\s*#{1,6}\s|^\s*(export\s+)?(async\s+)?(def|class|function|fn|func|interface|struct|impl)\s+\w|^\s*\[[^\]]+\]\s*$|^\s*[\w.#:>*\[\]=" -]+\{\s*$|\bid="[^"]+"/
+export function editBlockNote(content: string, newString: string, replaceAll?: unknown): string {
+  if (process.env.EDIT_BLOCK_NOTE === "off" || replaceAll === true || replaceAll === "true") return ""
+  if (!newString.trim() || content.length > 2_000_000) return ""
+  const at = content.indexOf(newString)
+  if (at < 0 || content.indexOf(newString, at + 1) >= 0) return ""
+  const lines = content.split("\n")
+  const i = content.slice(0, at).split("\n").length - 1
+  const n = newString.replace(/\n$/, "").split("\n").length
+  const count = new Map<string, number>()
+  for (const l of lines) { const t = l.trim(); if (t) count.set(t, (count.get(t) ?? 0) + 1) }
+  if (!lines.slice(Math.max(0, i - 2), i + n + 2).some((l) => (count.get(l.trim()) ?? 0) > 1)) return ""
+  let label = -1
+  // a unique heading INSIDE the edited lines names the block itself (live 11-21: lines 10-11 = Beta heading + price got "block of Alfa")
+  for (let j = i; j < i + n && j < lines.length; j++) if (lines[j].trim() && count.get(lines[j].trim()) === 1 && BLOCK_HEAD.test(lines[j])) { label = j; break }
+  const inside = label >= 0
+  // a closing line (</tag>, }, end) at the edit's indentation or less ends the PREVIOUS block: stop there,
+  // otherwise editing a card's own first line (<article>) would be named after the card above
+  const width = (l: string) => (l.match(/^[ \t]*/) ?? [""])[0].replace(/\t/g, "    ").length
+  const editIndent = width(lines.slice(i, i + n).find((l) => l.trim()) ?? "")
+  for (let j = i - 1; !inside && j >= 0 && j >= i - 60; j--) {
+    const t = lines[j].trim()
+    if (/^(<\/[\w:-]+>|[}\])][;,]?|end\b.*|fi|done|esac)$/.test(t) && width(lines[j]) <= editIndent) break
+    if (!t || count.get(t) !== 1) continue
+    if (BLOCK_HEAD.test(lines[j])) { label = j; break }
+    if (label < 0 && j >= i - 12) label = j
+  }
+  if (label < 0) return ""
+  const where = n > 1 ? `lines ${i + 1}-${i + n}` : `line ${i + 1}`
+  return `\nBlock check: the edit is at ${where}, in the block of line ${label + 1}: ${JSON.stringify(lines[label].trim().slice(0, 100))}. ` +
+    `If you meant a different block, fix it now (that block's unique line is ABOVE the spot).`
 }
 
 // After "Could not find oldString" in a file the model has not read in this session (15% of errors in 30 days: never-read)
@@ -1123,7 +1182,14 @@ export default {
         if (!failed) {
           b.delete(key)
           const sid = String(ev.sessionID)
-          if (tool === "edit") editErrors.delete(sid)
+          if (tool === "edit") {
+            editErrors.delete(sid)
+            try {
+              const fp = normPath(ev.input?.filePath ?? ev.input?.path)
+              const note = fp && existsSync(fp) ? editBlockNote(readFileSync(fp, "utf8"), String(ev.input?.newString ?? ""), ev.input?.replaceAll) : ""
+              if (note) { const t = appendToError(ev, note); log(`BLOCK-NOTE edit → ${t.join(",") || "NO TARGET"} session=${sid}`) }
+            } catch {}
+          }
           const lastText = lastOk.get(sid)
           if (lastOk.size > 200) lastOk.clear()
           lastOk.set(sid, { key, n: lastText?.key === key ? lastText.n + 1 : 1 })
