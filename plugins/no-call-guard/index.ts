@@ -48,17 +48,31 @@ const NOTE_ANNOUNCE =
   "Do that step NOW with a real tool call (shell/read/edit), in this reply. " +
   "If the task is already finished, give the final result instead (paste the required outputs literally)."
 export const ANNOUNCE_MAX = 6
-const ANNOUNCE_RE =
-  /\b(teraz|następnie|najpierw|potem|wyślę|uruchomię|odczytam|przeczytam|sprawdzę|wykonam|dopiszę|zapiszę|przejdę|zrobię|użyję|wprowadzę|poprawię|utworzę|skopiuję|now i will|next,? i('ll| will)|let me|i will now)\b/i
+// 11-21: only the LAST SENTENCE counts, with Unicode word boundaries. Before: any "potem"/"najpierw" in the last
+// 300 chars fired (a finished summary did), and \b never matched after "ę" (wyślę, sprawdzę… were dead) — 0/3 real hits.
+const L = "(?<![\\p{L}\\d])"
+const R = "(?![\\p{L}\\d])"
+const ANNOUNCE_START_RE = new RegExp(`^${L}(teraz|następnie|najpierw|potem|now|next|let me)${R}`, "iu")
+const ANNOUNCE_VERB_RE = new RegExp(
+  `${L}(wyślę|uruchomię|odczytam|przeczytam|sprawdzę|wykonam|dopiszę|zapiszę|przejdę|zrobię|użyję|wprowadzę|poprawię|utworzę|skopiuję|i('ll| will)( now)?)${R}`,
+  "iu",
+)
+// an offer or a condition for the user ("Jeśli chcesz, podaj ścieżkę — wykonam") is not a stalled step
+const OFFER_RE = new RegExp(`${L}(jeśli|jeżeli|gdy|w razie|chcesz|podaj|daj znać|albo|if|want|let me know)${R}`, "iu")
+export function lastSentence(text: string): string {
+  const parts = text.trim().split(/(?<=[.!?…])\s+|\n+/).map((x) => x.trim()).filter(Boolean)
+  return (parts.pop() ?? "").replace(/^([-*>]|\d+[.)])\s+/, "").replace(/^[*_`„"]+/, "")
+}
 // pure function — tested without opencode
 export function isAnnouncedStep(stepText: string, calls: number, finish: unknown): boolean {
   if (calls === 0 || finish === "tool-calls" || finish === "length" || finish === "error") return false
   const t = stepText.trim()
   if (!t) return false
-  const tail = t.split(/\n\s*\n/).pop()!.slice(-300) // last paragraph
-  if (/\?\s*$/.test(tail)) return false // a question to the user — let them answer
-  if (/exit=\d|```\s*$/.test(tail)) return false // ends with results
-  return ANNOUNCE_RE.test(tail)
+  if (/\?\s*$/.test(t)) return false // a question to the user — let them answer
+  if (/exit=\d|```\s*$/.test(t.slice(-300))) return false // ends with results
+  const last = lastSentence(t)
+  if (!last || last.length > 300 || OFFER_RE.test(last)) return false
+  return ANNOUNCE_START_RE.test(last) || ANNOUNCE_VERB_RE.test(last)
 }
 
 // 10-28: the command from a call written as text, quoted back so the model only has to re-send it as a real
