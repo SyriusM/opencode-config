@@ -90,15 +90,18 @@ if (!msg.includes("Run MANUALLY")) { fail++; console.log("FAIL message: no hand-
 console.log(`cases: ${BLOCK.length} block + ${ALLOW.length} allow, ${fail} failed`)
 
 // false-positive scan over real history: print every hit for manual review
+// the export holds private commands, so it is not in the repo: DANGER_GUARD_HISTORY=path/to/history-commands.json
 let hist = []
-try { hist = JSON.parse(readFileSync(new URL("./history-commands.json", import.meta.url))) } catch {}
+const histFile = process.env.DANGER_GUARD_HISTORY || new URL("./history-commands.json", import.meta.url)
+try { hist = JSON.parse(readFileSync(histFile)) } catch {}
+if (!hist.length) console.log("history: SKIPPED (no export; set DANGER_GUARD_HISTORY)")
 const hits = {}
 for (const { tool, s } of hist) {
   const h = check(s)
   if (h) (hits[h.name] ??= []).push(`${tool}: ${s.replace(/\n/g, "⏎").slice(0, 160)}`)
 }
 const nHits = Object.values(hits).reduce((a, b) => a + b.length, 0)
-console.log(`history: ${hist.length} commands, ${nHits} blocked`)
+if (hist.length) console.log(`history: ${hist.length} commands, ${nHits} blocked`)
 for (const [name, list] of Object.entries(hits)) {
   console.log(`  ${name}: ${list.length}`)
   for (const l of list.slice(0, 6)) console.log(`    ${l}`)
