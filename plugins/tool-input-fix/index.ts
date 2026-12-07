@@ -960,6 +960,44 @@ export function matchLesson(message: string) {
 
 export const enablesRepairMode = enablesRepair
 
+// Denial from permission rules (Permission.BlockedError, the command did NOT run). opencode 2.x does not call
+// execute.after for it (Tool.execute catches only "Tool.Error"), so the note is added to the request instead:
+// the tool message is exactly "Permission denied: <action>" — "Permission denied" inside command output is longer.
+// The note depends only on the denial's position in the conversation, so earlier messages stay the same on every
+// request (the prompt cache keeps working).
+const DENIED_RE = /^\s*(?:Error:\s*)?Permission denied: ([\w-]+)\s*$/
+export const permissionDeniedNote = (action: string, n: number): string =>
+  n === 1
+    ? `\n\nHINT: this is a denial from permission rules set by the user (${action}), not a system error — nothing was run. ` +
+      `The same or a reworked command (other quotes, bash -c, a script, pkexec) is forbidden too — do not retry and do not get around the rule. ` +
+      `If you cannot finish the task without it: tell the user what you want to do and why, and give a ready command to paste ` +
+      `(e.g. \`sudo cp FILE TARGET\` or \`sudo bash ~/tmp-opencode/SCRIPT.sh\` — write the script with the write tool first). Then end the turn.`
+    : `\n\nSTOP: permission denied already ${n}× in this conversation. Stop trying — tell the user what you need and end the turn.`
+
+// Appends the note to every denial tool message; returns how many there were and the last action.
+export function notePermissionDenials(messages: any[]): { n: number; last?: string } {
+  let n = 0
+  let last: string | undefined
+  for (const m of messages) {
+    if (m?.role !== "tool") continue
+    if (typeof m.content === "string") {
+      const d = DENIED_RE.exec(m.content)
+      if (!d) continue
+      n++
+      last = d[1]
+      m.content += permissionDeniedNote(d[1], n)
+    } else if (Array.isArray(m.content)) {
+      const parts = m.content.filter((p: any) => p && typeof p.text === "string")
+      const d = parts.length === 1 ? DENIED_RE.exec(parts[0].text) : null
+      if (!d) continue
+      n++
+      last = d[1]
+      parts[0].text += permissionDeniedNote(d[1], n)
+    }
+  }
+  return { n, last }
+}
+
 export default {
   id: "tool-input-fix",
   async setup(ctx: any) {
@@ -1266,27 +1304,8 @@ export default {
             log(`LOOP-STOP-NOCHANGES edit n=${n} stop=${e.n} session=${sid}`)
           } else log(`NOCHANGES edit n=${n} session=${sid}`)
         }
-        // Denial from permission rules (Permission.BlockedError → "Permission denied: <action>", the command did NOT run).
-        // The model repeats the same denial or tries to get around it (bash -c, a script, pkexec). Only this exact
-        // message — "Permission denied" in the output of the command itself (chmod, a root file) is a different case.
-        const denied = /^Permission denied: ([\w-]+)/.exec(msg)
-        if (denied) {
-          const sid = String(ev.sessionID)
-          const pdKey = sid + "\u0000" + "permission-denied"
-          const pdCount = (shown.get(pdKey) ?? 0) + 1
-          if (shown.size > 2000) shown.clear()
-          shown.set(pdKey, pdCount)
-          appendToError(
-            ev,
-            pdCount === 1
-              ? `\n\nHINT: this is a denial from permission rules set by the user (${denied[1]}), not a system error — nothing was run. ` +
-                  `The same or a reworked command (other quotes, bash -c, a script, pkexec) is forbidden too — do not retry and do not get around the rule. ` +
-                  `If you cannot finish the task without it: tell the user what you want to do and why, and give a ready command to paste ` +
-                  `(e.g. \`sudo cp FILE TARGET\` or \`sudo bash ~/tmp-opencode/SCRIPT.sh\` — write the script with the write tool first). Then end the turn.`
-              : `\n\nSTOP: permission denied already ${pdCount}× in this session. Stop trying — tell the user what you need and end the turn.`,
-          )
-          log(`HINT-permission-denied ${tool} action=${denied[1]} n=${pdCount} session=${sid}`)
-        }
+        // Permission denials ("Permission denied: <action>") get their note in the http.request hook below —
+        // execute.after is not called for them (see notePermissionDenials).
         // Missing file for a command that deletes/moves/changes something: we do NOT recall lessons "check ls and use the path
         // from the output" — 10-23 Gemma (task 11) after such a lesson deleted ANOTHER file with the same name (new/ instead of old/).
         const missingTarget = isMissingTarget(cmd, msg)
@@ -1322,6 +1341,27 @@ export default {
         log(`hook after failed: ${e}`)
       }
     })
+
+    if (ctx.session?.hook) {
+      await ctx.session.hook("http.request", async (ev: any) => {
+        try {
+          const req: Request = ev.request
+          if (!req || req.method !== "POST" || !req.url.includes("/chat/completions")) return
+          const raw = await req.clone().text()
+          if (!raw.includes("Permission denied: ")) return
+          const body = JSON.parse(raw)
+          if (!Array.isArray(body.messages)) return
+          const r = notePermissionDenials(body.messages)
+          if (!r.n) return
+          log(`HINT-permission-denied action=${r.last} n=${r.n} session=${ev.sessionID}`)
+          const headers = new Headers(req.headers)
+          headers.delete("content-length")
+          ev.request = new Request(req.url, { method: "POST", headers, body: JSON.stringify(body) })
+        } catch (e) {
+          log(`hook http.request failed: ${e}`)
+        }
+      })
+    } else log("NO ctx.session.hook — permission-denied notes off")
 
     log("loaded")
   },
