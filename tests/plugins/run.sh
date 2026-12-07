@@ -47,6 +47,7 @@ for t in hint-text invisible-ws multi-match-hint block-note loop-escalation noch
   run "$t" "${NODE[@]}" "$HERE/$t.test.mjs" "$WORK/tool-input-fix.ts"
 done
 run no-call-guard "${NODE[@]}" "$HERE/no-call-guard.test.mjs" "$WORK/no-call-guard.ts"
+run no-call-guard-report "${NODE[@]}" "$HERE/no-call-guard-report.test.mjs" "$WORK/no-call-guard.ts"
 run no-call-guard-announce "${NODE[@]}" "$HERE/no-call-guard-announce.test.mjs" "$WORK/no-call-guard.ts"
 run no-call-guard-act env NO_CALL_GUARD=act "${NODE[@]}" "$HERE/no-call-guard.test.mjs" "$WORK/no-call-guard.ts"
 run power-cost-tariff "${NODE[@]}" "$HERE/power-cost-tariff.test.mjs" "$WORK/power-cost-tariff.ts"

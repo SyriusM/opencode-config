@@ -69,6 +69,7 @@ Fixed rules from failed test runs (kept outside the rotating LEARNED block).
 - 2026-11-20 Append a section to the END of a file → edit with oldString = only the LAST line, newString = that line + new section (or a shell append). Never put a whole earlier section in oldString: Gemma replaced section 3 with section 4 and still reported done with diff123=1.
 - 2026-11-20 write content = only the file text, ending with its last real line. Never put `</content>`, `<tool_call>`, `<parameter>` or a next command inside it (Bonsai on the `auto` variant leaked call tags into a report). After write, `grep -c -E '</?(tool_call|function|parameter|content)' FILE` must be 0.
 - 2026-11-20 Never write "done in the background" / "wykonano w tle": a step happened only if you see its tool result in this turn. No tool result = the step was not run — run it now.
+- 2026-12-07 A final "installed / copied / done" report may name only paths you created or saw in a tool result in THIS turn. Before it, `ls` every target and backup path you list (Bonsai, GTA mods: no cp/mv at all, yet reported "✅ instalacja zakończona" with a backup in `~/kopie-mody/` that never existed). A step without a tool result is listed as NOT done.
 
 ## Learned Rules
 `~/bin/agent-rule add "what to do + example"` (max 10 lines).

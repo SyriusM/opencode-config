@@ -75,6 +75,61 @@ export function isAnnouncedStep(stepText: string, calls: number, finish: unknown
   return ANNOUNCE_START_RE.test(last) || ANNOUNCE_VERB_RE.test(last)
 }
 
+// 12-07: a finished-work report naming paths that do not exist (11-25 Bonsai, GTA mods: 14 read-only calls,
+// then "✅ instalacja zakończona, wszystko działa" + "Kopie zapasowe: `~/kopie-mody/`" — nothing was copied,
+// the directory never existed). Acts in every mode, once per user prompt: the note only asks to check with ls.
+const NOTE_REPORT =
+  "[no-call-guard] Your report says the work is done, but these paths from it do NOT exist on disk: "
+const NOTE_REPORT_END =
+  " — check them with `ls` now. If a step was not actually done, do it now with a real tool call, " +
+  "or tell the user plainly which step was NOT done. Do not repeat a claim you have not verified."
+const DONE_REPORT_RE = new RegExp(
+  `${L}(zainstalowa\\p{L}*|skopiowa\\p{L}*|przeniesi\\p{L}*|przeniós\\p{L}*|utworzy\\p{L}*|stworzy\\p{L}*|zapisa\\p{L}*|wgra\\p{L}*|rozpakowa\\p{L}*|instalacja zakończona|gotowe|zrobione|installed|copied|moved|created|saved|extracted|done)${R}|✅`,
+  "iu",
+)
+// a line about removing / an honest "does not exist" — a missing path there is expected
+const SKIP_LINE_RE = new RegExp(
+  `${L}(usun\\p{L}*|usuwa\\p{L}*|skasowa\\p{L}*|wyłącz\\p{L}*|nie istnie\\p{L}*|brak|nie ma|nie został\\p{L}*|nie zrobi\\p{L}*|pominię\\p{L}*|pominą\\p{L}*|deleted|removed|disabled|missing|does not exist|doesn't exist|not found|skipped|was not|wasn't)${R}`,
+  "iu",
+)
+// only real filesystem roots — `/commit`, `/chat/completions` (slash commands, URL paths) are not files
+const ROOTS = String.raw`(?:~\/|\/(?:home|mnt|media|tmp|etc|opt|srv|usr|var|run)\/)`
+const PATH_IN_TICKS = new RegExp("`(" + ROOTS + "[^`\\n]+)`", "g")
+const BARE_PATH = new RegExp(String.raw`(?<![\w\`/.:])(` + ROOTS + String.raw`[^\s\`'"()<>\[\],;]+)`, "g")
+// pure function — tested without opencode
+export function missingReportedPaths(stepText: string, exists: (p: string) => boolean, home = HOME): string[] {
+  if (!DONE_REPORT_RE.test(stepText)) return []
+  const out: string[] = []
+  for (const line of stepText.split("\n")) {
+    if (SKIP_LINE_RE.test(line)) continue
+    const abs = (p0: string) => (p0.startsWith("~/") ? join(home, p0.slice(2)) : p0).replace(/\/+$/, "")
+    const clean = (raw: string) => raw.trim().replace(/[.:,;!?]+$/, "")
+    // placeholders, globs, variables, commands with arguments — not a path to check
+    const skip = (p0: string) => !p0 || /[*?$<>{}|]|\s-\w|\s[~/]|\.\.\.|\d[x]{2}\b/.test(p0) || p0 === "/" || p0 === "~"
+    for (const m of line.matchAll(PATH_IN_TICKS)) {
+      const p0 = clean(m[1])
+      if (skip(p0) || out.includes(p0) || exists(abs(p0))) continue
+      // `~/bin/tool.py ~/x.md`, `~/venv/bin/pip install …` — a command whose program exists, not a path
+      if (/\s/.test(p0) && exists(abs(p0.split(/\s/)[0]))) continue
+      out.push(p0)
+    }
+    const bare = line.replace(PATH_IN_TICKS, (t) => " ".repeat(t.length))
+    for (const m of bare.matchAll(BARE_PATH)) {
+      const p0 = clean(m[1])
+      if (skip(p0) || out.includes(p0) || exists(abs(p0))) continue
+      // a bare path with spaces is cut at the first one: try it with the following words of the line
+      const words = bare.slice((m.index ?? 0) + m[1].length).replace(/^ /, "").split(" ")
+      let cand = m[1], hit = false
+      for (const w of words.slice(0, 12)) {
+        cand += " " + w
+        if (exists(abs(clean(cand.split(/[\s,;()]*$/)[0])))) { hit = true; break }
+      }
+      if (!hit) out.push(p0)
+    }
+  }
+  return out.slice(0, 6)
+}
+
 // 10-28: the command from a call written as text, quoted back so the model only has to re-send it as a real
 // call (the plugin can't run tools itself, and running them here would skip danger-guard and permissions)
 const CMD_PATTERNS = [
@@ -190,7 +245,7 @@ function log(line: string) {
   }
 }
 
-type State = { calls: number; text: string; stepText: string; user: string; fired: boolean; emptyFired: boolean; announced?: number }
+type State = { calls: number; text: string; stepText: string; user: string; fired: boolean; emptyFired: boolean; announced?: number; reported?: boolean }
 
 export default {
   id: "no-call-guard",
@@ -199,14 +254,29 @@ export default {
     session: { synthetic: (o: Record<string, unknown>) => Promise<unknown> }
   }) {
     const controller = new AbortController()
-    async function fire(sessionID: string, s: State, delivery: "steer" | "queue", lastStepText = "") {
-      if (s.fired || !shouldFire(s.user, s.text, s.calls, lastStepText)) return
+    async function fire(sessionID: string, s: State, delivery: "steer" | "queue", lastStepText = ""): Promise<boolean> {
+      if (s.fired || !shouldFire(s.user, s.text, s.calls, lastStepText)) return false
       s.fired = true // at most once per user prompt — no loops
       log(`HIT ${sessionID} mode=${MODE} via=${delivery} user=${JSON.stringify(s.user.slice(0, 120))} text=${JSON.stringify(s.text.slice(0, 200))}`)
-      if (MODE !== "act") return
+      if (MODE !== "act") return false
       try {
         await ctx.session.synthetic({ sessionID, text: noteFor(s.user, lastStepText || s.text), description: "no-call-guard", delivery })
         log(`synthetic sent ${sessionID} delivery=${delivery}`)
+      } catch (e) {
+        log(`synthetic error ${sessionID}: ${String(e)}`)
+      }
+      return true
+    }
+    async function fireReport(sessionID: string, s: State, stepText: string) {
+      if (s.reported) return
+      const missing = missingReportedPaths(stepText, existsSync)
+      if (!missing.length) return
+      s.reported = true // once per user prompt — no loops
+      log(`REPORT ${sessionID} missing=${JSON.stringify(missing)} text=${JSON.stringify(stepText.slice(0, 160))}`)
+      try {
+        const list = missing.map((f) => `\`${f}\``).join(", ")
+        await ctx.session.synthetic({ sessionID, text: NOTE_REPORT + list + NOTE_REPORT_END, description: "no-call-guard", delivery: "steer" })
+        log(`synthetic sent ${sessionID} delivery=steer kind=report`)
       } catch (e) {
         log(`synthetic error ${sessionID}: ${String(e)}`)
       }
@@ -263,6 +333,7 @@ export default {
                 s.fired = false
                 s.emptyFired = false
                 s.announced = 0
+                s.reported = false
               }
               break
             }
@@ -286,7 +357,8 @@ export default {
               if (d.finish === "tool-calls") break
               if (isEmptyTurn(stepText, s.calls, d.finish)) await fireEmpty(sessionID, s)
               else if (isAnnouncedStep(stepText, s.calls, d.finish)) await fireAnnounce(sessionID, s, stepText)
-              else await fire(sessionID, s, "steer", stepText)
+              else if (!(await fire(sessionID, s, "steer", stepText)) && d.finish !== "length" && d.finish !== "error")
+                await fireReport(sessionID, s, stepText)
               break
             }
             case "session.execution.succeeded":
