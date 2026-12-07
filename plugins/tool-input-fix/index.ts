@@ -962,10 +962,13 @@ export const enablesRepairMode = enablesRepair
 
 // Denial from permission rules (Permission.BlockedError, the command did NOT run). opencode 2.x does not call
 // execute.after for it (Tool.execute catches only "Tool.Error"), so the note is added to the request instead:
-// the tool message is exactly "Permission denied: <action>" — "Permission denied" inside command output is longer.
+// the tool message is exactly "Permission denied: <action>" or the permission.rejected JSON — "Permission denied" inside command output does not match.
 // The note depends only on the denial's position in the conversation, so earlier messages stay the same on every
 // request (the prompt cache keeps working).
 const DENIED_RE = /^\s*(?:Error:\s*)?Permission denied: ([\w-]+)\s*$/
+// Live form (2026-12-07, plan agent): {"error":{"type":"permission.rejected","message":"Permission denied: shell"},"content":[]}
+const DENIED_JSON_RE = /^\s*\{\s*"error"\s*:\s*\{\s*"type"\s*:\s*"permission\.rejected"\s*,\s*"message"\s*:\s*"Permission denied: ([\w-]+)"/
+export const deniedAction = (text: string): string | undefined => (DENIED_RE.exec(text) ?? DENIED_JSON_RE.exec(text))?.[1]
 export const permissionDeniedNote = (action: string, n: number): string =>
   n === 1
     ? `\n\nHINT: this is a denial from permission rules set by the user (${action}), not a system error — nothing was run. ` +
@@ -981,18 +984,18 @@ export function notePermissionDenials(messages: any[]): { n: number; last?: stri
   for (const m of messages) {
     if (m?.role !== "tool") continue
     if (typeof m.content === "string") {
-      const d = DENIED_RE.exec(m.content)
-      if (!d) continue
+      const a = deniedAction(m.content)
+      if (!a) continue
       n++
-      last = d[1]
-      m.content += permissionDeniedNote(d[1], n)
+      last = a
+      m.content += permissionDeniedNote(a, n)
     } else if (Array.isArray(m.content)) {
       const parts = m.content.filter((p: any) => p && typeof p.text === "string")
-      const d = parts.length === 1 ? DENIED_RE.exec(parts[0].text) : null
-      if (!d) continue
+      const a = parts.length === 1 ? deniedAction(parts[0].text) : undefined
+      if (!a) continue
       n++
-      last = d[1]
-      parts[0].text += permissionDeniedNote(d[1], n)
+      last = a
+      parts[0].text += permissionDeniedNote(a, n)
     }
   }
   return { n, last }

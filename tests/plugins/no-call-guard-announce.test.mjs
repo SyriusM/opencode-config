@@ -28,5 +28,10 @@ ok(!A("Nie mogę napisać „raport zakończony\"** — zostają jeszcze **sekcj
 ok(!A("Podsumowanie w 5 punktach:\n\n1. **Konwencja** — kod po angielsku.\n\n5. **Stan i plan:** osobna baza treningu. Po odbiorze 3090: najpierw wyłączyć strażnika + usunąć `rtx3080.conf`, potem LACT i CoolerControl (UID karty); kandydaci na test: Nemotron 3.5 Bolt 74B, llamAmpere, Qwen 4, Gemma 4 31B (Flash-Next 125B odpada: 75 GiB > 24 GB VRAM).", 1, "stop"), "real 11-21 summary with najpierw/potem inside")
 ok(!A("Gotowe, plik poprawiony. W razie potrzeby poprawię też sekcję 3.", 2, "stop"), "offer with w razie")
 ok(!A("Wynik: 15/15 PASS. Teraźniejszy stan jest czysty.", 2, "stop"), "word starting with teraz… is not teraz")
+// real false alarms 2026-12-07 (after a REPORT note the model honestly said nothing was installed)
+ok(!A("Kroku nie wykonano.\n\n2. potwierdzenie, że ma to być prawdziwa instalacja.\n\nDo tego nie wykonam niczego automatycznie.", 1, "stop"), "real 12-07 refusal: nie wykonam")
+ok(!A("Żeby prawdziwie zainstalować moda, potrzebuję pliku — jak ich dostarczysz, zainstaluję do `/tmp/x/fake.esp` i zrobię kopię, a potem pokażę wynik `ls` jako dowód.", 1, "stop"), "real 12-07 condition: jak dostarczysz")
+ok(A("Teraz zainstaluję moda do ~/mods.", 2, "stop"), "real announce with zainstaluję still caught")
+ok(A("Plik jest pusty. Teraz sprawdzę, czy katalog nie istnieje.", 2, "stop"), "nie later in sentence does not hide the announce")
 
-console.log(f ? `${f} FAIL` : "ALL OK (18)"); process.exit(f ? 1 : 0)
+console.log(f ? `${f} FAIL` : "ALL OK (22)"); process.exit(f ? 1 : 0)

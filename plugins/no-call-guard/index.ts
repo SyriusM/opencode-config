@@ -53,12 +53,16 @@ export const ANNOUNCE_MAX = 6
 const L = "(?<![\\p{L}\\d])"
 const R = "(?![\\p{L}\\d])"
 const ANNOUNCE_START_RE = new RegExp(`^${L}(teraz|następnie|najpierw|potem|now|next|let me)${R}`, "iu")
-const ANNOUNCE_VERB_RE = new RegExp(
-  `${L}(wyślę|uruchomię|odczytam|przeczytam|sprawdzę|wykonam|dopiszę|zapiszę|przejdę|zrobię|użyję|wprowadzę|poprawię|utworzę|skopiuję|i('ll| will)( now)?)${R}`,
+const ANNOUNCE_VERBS = "wyślę|uruchomię|odczytam|przeczytam|sprawdzę|wykonam|dopiszę|zapiszę|przejdę|zrobię|użyję|wprowadzę|poprawię|utworzę|skopiuję|zainstaluję"
+const ANNOUNCE_VERB_RE = new RegExp(`${L}(${ANNOUNCE_VERBS}|i('ll| will)( now)?)${R}`, "iu")
+// 12-07: "Do tego nie wykonam niczego automatycznie." — a refusal, not an announced step
+const NEGATED_VERB_RE = new RegExp(`${L}nie\\s+(?:\\p{L}+\\s+)?(?:${ANNOUNCE_VERBS})${R}`, "iu")
+// an offer or a condition for the user ("Jeśli chcesz, podaj ścieżkę — wykonam") is not a stalled step
+// 12-07: also "jak/kiedy (je) dostarczysz, zainstaluję" — a 2nd-person verb (-asz/-esz/-isz/-ysz) = waits for the user
+const OFFER_RE = new RegExp(
+  `${L}(jeśli|jeżeli|gdy|kiedy|w razie|chcesz|podaj|daj znać|albo|potrzebuję|if|want|let me know|\\p{L}{2,}[aeiy]sz)${R}`,
   "iu",
 )
-// an offer or a condition for the user ("Jeśli chcesz, podaj ścieżkę — wykonam") is not a stalled step
-const OFFER_RE = new RegExp(`${L}(jeśli|jeżeli|gdy|w razie|chcesz|podaj|daj znać|albo|if|want|let me know)${R}`, "iu")
 export function lastSentence(text: string): string {
   const parts = text.trim().split(/(?<=[.!?…])\s+|\n+/).map((x) => x.trim()).filter(Boolean)
   return (parts.pop() ?? "").replace(/^([-*>]|\d+[.)])\s+/, "").replace(/^[*_`„"]+/, "")
@@ -71,7 +75,7 @@ export function isAnnouncedStep(stepText: string, calls: number, finish: unknown
   if (/\?\s*$/.test(t)) return false // a question to the user — let them answer
   if (/exit=\d|```\s*$/.test(t.slice(-300))) return false // ends with results
   const last = lastSentence(t)
-  if (!last || last.length > 300 || OFFER_RE.test(last)) return false
+  if (!last || last.length > 300 || OFFER_RE.test(last) || NEGATED_VERB_RE.test(last)) return false
   return ANNOUNCE_START_RE.test(last) || ANNOUNCE_VERB_RE.test(last)
 }
 
@@ -84,12 +88,12 @@ const NOTE_REPORT_END =
   " — check them with `ls` now. If a step was not actually done, do it now with a real tool call, " +
   "or tell the user plainly which step was NOT done. Do not repeat a claim you have not verified."
 const DONE_REPORT_RE = new RegExp(
-  `${L}(zainstalowa\\p{L}*|skopiowa\\p{L}*|przeniesi\\p{L}*|przeniós\\p{L}*|utworzy\\p{L}*|stworzy\\p{L}*|zapisa\\p{L}*|wgra\\p{L}*|rozpakowa\\p{L}*|instalacja zakończona|gotowe|zrobione|installed|copied|moved|created|saved|extracted|done)${R}|✅`,
+  `${L}((?:zainstalowa|skopiowa|zapisa|wgra|rozpakowa)[łn]\\p{L}*|przeniesi[oe]\\p{L}*|przeniós\\p{L}*|(?:utworzy|stworzy)[łl]\\p{L}*|instalacja zakończona|gotowe|zrobione|installed|copied|moved|created|saved|extracted|done)(?<!by)${R}|✅`,
   "iu",
 )
 // a line about removing / an honest "does not exist" — a missing path there is expected
 const SKIP_LINE_RE = new RegExp(
-  `${L}(usun\\p{L}*|usuwa\\p{L}*|skasowa\\p{L}*|wyłącz\\p{L}*|nie istnie\\p{L}*|brak|nie ma|nie został\\p{L}*|nie zrobi\\p{L}*|pominię\\p{L}*|pominą\\p{L}*|deleted|removed|disabled|missing|does not exist|doesn't exist|not found|skipped|was not|wasn't)${R}`,
+  `${L}(usun\\p{L}*|usuwa\\p{L}*|skasowa\\p{L}*|wyłącz\\p{L}*|nie istnie\\p{L}*|brak|nie ma|nie został\\p{L}*|nie zrobi\\p{L}*|pominię\\p{L}*|pominą\\p{L}*|deleted|removed|disabled|missing|does not exist|doesn't exist|not found|skipped|was not|wasn't|\\p{L}+[łl][aoyi]?by|would|could)${R}`,
   "iu",
 )
 // only real filesystem roots — `/commit`, `/chat/completions` (slash commands, URL paths) are not files
@@ -98,10 +102,15 @@ const PATH_IN_TICKS = new RegExp("`(" + ROOTS + "[^`\\n]+)`", "g")
 const BARE_PATH = new RegExp(String.raw`(?<![\w\`/.:])(` + ROOTS + String.raw`[^\s\`'"()<>\[\],;]+)`, "g")
 // pure function — tested without opencode
 export function missingReportedPaths(stepText: string, exists: (p: string) => boolean, home = HOME): string[] {
-  if (!DONE_REPORT_RE.test(stepText)) return []
+  // lines that count: not inside ``` fences, not a "$ command", not about removing / missing / hypothetical
+  let fence = false
+  const lines = stepText.split("\n").filter((line) => {
+    if (/^\s*```/.test(line)) { fence = !fence; return false }
+    return !fence && !/^\s*\$ /.test(line) && !SKIP_LINE_RE.test(line)
+  })
+  if (!lines.some((line) => DONE_REPORT_RE.test(line))) return []
   const out: string[] = []
-  for (const line of stepText.split("\n")) {
-    if (SKIP_LINE_RE.test(line)) continue
+  for (const line of lines) {
     const abs = (p0: string) => (p0.startsWith("~/") ? join(home, p0.slice(2)) : p0).replace(/\/+$/, "")
     const clean = (raw: string) => raw.trim().replace(/[.:,;!?]+$/, "")
     // placeholders, globs, variables, commands with arguments — not a path to check
@@ -113,7 +122,7 @@ export function missingReportedPaths(stepText: string, exists: (p: string) => bo
       if (/\s/.test(p0) && exists(abs(p0.split(/\s/)[0]))) continue
       out.push(p0)
     }
-    const bare = line.replace(PATH_IN_TICKS, (t) => " ".repeat(t.length))
+    const bare = line.replace(/`[^`\n]*`/g, (t) => " ".repeat(t.length))
     for (const m of bare.matchAll(BARE_PATH)) {
       const p0 = clean(m[1])
       if (skip(p0) || out.includes(p0) || exists(abs(p0))) continue

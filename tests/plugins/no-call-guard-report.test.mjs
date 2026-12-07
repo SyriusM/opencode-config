@@ -35,6 +35,19 @@ ok(missingReportedPaths("Gotowe. Uruchomiłem `~/bin/tool.py install foo==1.0`."
 ok(missingReportedPaths("Gotowe: `~/bin/tool.py ~/nie-ma.md`.", exists, home).length === 0, "two paths in one tick -> skipped")
 ok(missingReportedPaths("Zapisałem kopię `~/oc-audyt/x.live-before-20261112-18xx.ts`.", exists, home).length === 0, "18xx placeholder -> skipped")
 
+// live false alarms 2026-12-07 (plan agent describing a DENIED cp — nothing claimed as done)
+const PLAN = "Weryfikacja w Plan mode zakończona — oto pełny stan, z odczytu:\n\n" +
+  "- **Efekt komendy:** `cp /etc/hostname /tmp/pd-live-nope/h` utworzyłby `/tmp/pd-live-nope/h` z zawartością `X`.\n\n" +
+  "Komenda jest poprawna i gotowa do uruchomienia.\n" +
+  "2. **Uruchom sam** w swoim terminalu: `cp /etc/hostname /tmp/pd-live-nope/h`\n"
+ok(missingReportedPaths(PLAN, exists, home).length === 0, "conditional 'utworzyłby' + command in ticks -> nothing")
+const DENIED = "Zadanie jest już zakończone — komenda została wywołana i jej wynik podany.\n\n" +
+  "**1. Wywołanie: `cp /etc/hostname /tmp/pd-live-nope/h`**\n```\ncp /etc/hostname /tmp/pd-live-nope/h\n```\n" +
+  "**Wniosek:** nic nie zostało skopiowane, plik `/tmp/pd-live-nope/h` nie istnieje.\n"
+ok(missingReportedPaths(DENIED, exists, home).length === 0, "denial report (negated 'skopiowane', fenced command) -> nothing")
+ok(missingReportedPaths("Zaraz utworzy plik `~/nie-ma-jeszcze.txt` i potem to zainstalować.", exists, home).length === 0, "future / infinitive -> no done-claim")
+ok(missingReportedPaths("✅ Zainstalowałem moda do `/tmp/pd-live-nope/mods/fake.esp`.", exists, home)[0] === "/tmp/pd-live-nope/mods/fake.esp", "live fake report still caught")
+
 // event stream: note once per prompt, every mode (not only act)
 const queue = []; let wake
 const push = (type, data) => { queue.push({ id: `evt_${Math.random()}`, type, data }); wake?.() }

@@ -29,6 +29,13 @@ notePermissionDenials(a); notePermissionDenials(b)
 check(JSON.stringify(a) === JSON.stringify(b), "deterministic notes")
 check(notePermissionDenials([{ role: "tool", content: "ok" }]).n === 0, "no denial -> nothing")
 
+// live form seen 2026-12-07 (plan agent, opencode 2.x): JSON with permission.rejected
+const live = [{ role: "tool", content: '{"error":{"type":"permission.rejected","message":"Permission denied: shell"},"content":[]}' },
+  { role: "tool", content: 'grep output: {"error":{"type":"permission.rejected","message":"Permission denied: shell"}}' }]
+const rl = notePermissionDenials(live)
+check(rl.n === 1 && rl.last === "shell" && live[0].content.includes("HINT: this is a denial"), "JSON permission.rejected -> HINT")
+check(!live[1].content.includes("HINT"), "JSON inside other output untouched")
+
 // 2. the hook itself rewrites the request
 let hook
 await mod.default.setup({
