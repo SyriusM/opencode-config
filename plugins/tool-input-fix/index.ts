@@ -864,7 +864,7 @@ type Lesson = { file: string; symptom: string; cause: string; fix: string; examp
 const LESSONS_DIR = join(HOME, "oc-audyt", "kopalnia")
 const COMMON_WORDS = new Set("nie jest jak przy albo oraz dla tego ten that the and model modelu narzedzie narzedzia blad bledu error przez jako tylko gdy kiedy sie nad pod bez ale czy jego jej ich to na do od po za ze co with from for into this tool tools call".split(" "))
 // words present in almost every error message — on their own they don't show it is the same problem
-const GENERIC_WORDS = new Set("invalid arguments argument missing unexpected token error errors failed fail provided update again line file files directory exited code status call calltool browserbackend found such found cannot read properties undefined null type string expected object https http traceback recent last most module message result execute".split(" "))
+const GENERIC_WORDS = new Set("invalid arguments argument missing unexpected token error errors failed fail provided update again line file files directory exited code status call calltool browserbackend found such found cannot read properties undefined null type string expected object https http traceback recent last most module message result execute dostepu takiego pliku katalogu".split(" "))
 let lessonsCache: { time: number; list: Lesson[] } = { time: 0, list: [] }
 
 function norm(t: string): string {

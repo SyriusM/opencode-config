@@ -43,7 +43,7 @@ run() {
 }
 
 run cases "${NODE[@]}" "$HERE/cases.test.mjs" "$WORK/tool-input-fix.ts" "$HERE/cases.json"
-for t in hint-text invisible-ws multi-match-hint block-note loop-escalation nochanges-stop nonblockable-deliver read-first-hint shell-syntax-note similar-name; do
+for t in hint-text invisible-ws multi-match-hint block-note loop-escalation nochanges-stop nonblockable-deliver read-first-hint shell-syntax-note similar-name lesson-generic; do
   run "$t" "${NODE[@]}" "$HERE/$t.test.mjs" "$WORK/tool-input-fix.ts"
 done
 run no-call-guard "${NODE[@]}" "$HERE/no-call-guard.test.mjs" "$WORK/no-call-guard.ts"
