@@ -31,11 +31,14 @@ const MODEL_UNITS: Record<string, string> = {
   "llama-small.service": "Qwen 4B",
   "llama-qwen38.service": "Qwen 27B",
   "llama-bonsai.service": "Bonsai 27B",
+  "llama-qwen4.service": "Qwen4 35B",
+  "llama-qwen4-heretic.service": "Qwen4 Heretic",
+  "llama-gemma4-q5.service": "Gemma 26B Q5",
 }
 
 // Live speed: /slots on BACKEND ports (never proxy sockets — would wake a model).
 const SPEED_MS = 1_000
-const BACKEND_PORTS = [8116, 8086, 8120, 8094, 8096, 8098]
+const BACKEND_PORTS = [8132, 8148, 8104, 8116, 8086, 8120, 8094, 8096]
 type Speed = { phase: "GEN" | "PROMPT"; tps: number; done: number; total?: number }
 const [speed, setSpeed] = createSignal<Speed | null>(null)
 const [lastSpeed, setLastSpeed] = createSignal<Speed | null>(null)
