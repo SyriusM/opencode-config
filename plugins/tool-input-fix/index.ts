@@ -617,6 +617,19 @@ export function isSilentChainFailure(cmd: string, exit: unknown, msg: string): b
     && / && /.test(cmd)
     && !(exit === 3 && /systemctl/.test(cmd))
 }
+// exit 1 + no real output + the last command of the pipeline is grep/rg/diff/test = "nothing found", not an error.
+// 12-11/12-13: `ls … | grep -i …` and `steam listgames | grep …` — grep exits 1 when there is no match,
+// and the model read "(no output) Exited with code 1" as a failure and retried (2 sessions).
+const NOT_FOUND_CMD = /^(grep|rg|diff|test|\[)\s/
+export function isEmptyNotFound(cmd: string, exit: unknown, msg: string): boolean {
+  if (exit !== 1) return false
+  const bare = msg.replace(/\(no output\)/g, "").replace(/Exited with code -?\d+/g, "").trim()
+  if (bare) return false
+  const lines = cmd.split("\n").map((l) => l.trim()).filter(Boolean)
+  if (!lines.length) return false
+  const stages = lines[lines.length - 1].split("|").map((s) => s.trim()).filter(Boolean)
+  return NOT_FOUND_CMD.test(stages[stages.length - 1] ?? "")
+}
 // Bash syntax error (unclosed quote, loop without done) = the command did not run at all.
 // 10-24 Bonsai 5× on long one-liners with nested quotes and heredocs.
 // Polish and English locale variants of the bash messages (the tool output follows the system locale)
@@ -1246,7 +1259,11 @@ export default {
         const input = ev.input ?? {}
         // grep/rg/diff/test with exit 1 and no output = "nothing found", not an error — not counted for loops
         const cmd = typeof input.command === "string" ? input.command.trim() : ""
-        if (res?.metadata?.exit === 1 && !msg.trim() && /^(grep|rg|diff|test|\[)\s/.test(cmd)) return
+        if (isEmptyNotFound(cmd, res?.metadata?.exit, msg)) {
+          appendToError(ev, "\nHINT: grep/rg/diff/test exited 1 with no output = nothing matched. That is a result, not a failure — do not retry the same command; use the empty result or check the path/pattern.")
+          log(`HINT-grep-empty shell exit=1 session=${ev.sessionID}`)
+          return
+        }
         // empty output + exit≠0,1,124 + && chain = a silent failure; add a hint
         // exceptions: exit 124 (timeout, not a silent failure) and exit 3 + systemctl
         if (isSilentChainFailure(cmd, res?.metadata?.exit, msg)) {
