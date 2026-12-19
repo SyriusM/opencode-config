@@ -77,6 +77,11 @@ ncm = tune.apply_changes(opts, [tune.parse_change("n-cpu-moe=30")])
 ok(tune.get(ncm, ["-ncmoe"]) == "30" and not tune.get(ncm, ["--cpu-moe"]) and not tune.get(ncm, ["--moe-cache-mib"]),
    "n-cpu-moe replaces --cpu-moe and its cache")
 ok(rejected(lambda: tune.apply_changes(ncm, [tune.parse_change("moe-cache=3000")])), "moe-cache without --cpu-moe rejected")
+ok(rejected(lambda: tune.parse_change("moe-cpu-share=1.5")) and rejected(lambda: tune.parse_change("moe-cpu-share=abc")), "moe-cpu-share range/type")
+cs = tune.apply_changes(opts, [tune.parse_change("moe-cpu-share=0.9")])
+ok(tune.get(cs, ["--moe-cache-cpu-share"]) == "0.9", "moe-cpu-share set")
+ok(rejected(lambda: tune.apply_changes(ncm, [tune.parse_change("moe-cpu-share=0.9")])), "moe-cpu-share without --cpu-moe rejected")
+ok(not tune.get(tune.apply_changes(cs, [tune.parse_change("n-cpu-moe=30")]), ["--moe-cache-cpu-share"]), "n-cpu-moe drops cpu-share")
 back = tune.apply_changes(ncm, [tune.parse_change("n-cpu-moe=off")])
 ok(tune.get(back, ["--cpu-moe"]) and not tune.get(back, ["-ncmoe"]), "n-cpu-moe=off restores --cpu-moe")
 tdev = tune.apply_changes(opts, [tune.parse_change("threads=1")])  # 1 = valid on any CPU count

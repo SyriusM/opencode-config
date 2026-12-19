@@ -50,6 +50,7 @@ Look at the flags from step 1:
 | GPU with ≥ 12 GB VRAM or slow prompt (`prompt` < 300 tok/s) | `ubatch=1024`, then `ubatch=2048 batch=2048` |
 | the user wants a bigger context | `ctx` up by 16384 (kept if it loses ≤ 3%) |
 | `memory wait` > 3% in the baseline | `cache-ram` down (e.g. 1024) — less prompt cache, more RAM for weights |
+| weak GPU (laptop, ≤8 GB), `--cpu-moe`, low GPU load during generation | `moe-cpu-share=0.9` — computes some cache misses on the CPU; on fast GPUs (e.g. RTX 3080) it measured 7–19% SLOWER, so expect a rollback |
 
 Do not invent keys outside the `status` allow-list. The script rejects others anyway (`is not on the allow-list`, code 2) — then pick another try, do not work around the block.
 

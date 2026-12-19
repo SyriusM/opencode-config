@@ -113,6 +113,7 @@ LOAD_TIMEOUT = 900
 KNOBS = {
     "ctx":        (["-c", "--ctx-size"], int, (16384, 262144), "context window in tokens (multiple of 1024)"),
     "moe-cache":  (["--moe-cache-mib"], int, (0, 32000), "MiB of VRAM for the MoE expert cache (only with --cpu-moe)"),
+    "moe-cpu-share": (["--moe-cache-cpu-share"], float, (0.0, 1.0), "share of expert-cache misses computed on the CPU instead of copied to the GPU (only with --cpu-moe; helps weak GPUs, slows strong ones)"),
     "n-cpu-moe":  (["-ncmoe", "--n-cpu-moe"], int, (0, 99), "experts of the first N layers in RAM instead of --cpu-moe (off = --cpu-moe)"),
     "spec":       (["--spec-type"], str, ("ngram-mod", "ngram-simple", "none"), "speculation without a draft model"),
     "threads":    (["-t", "--threads"], int, (1, os.cpu_count() or 1), "CPU threads for generation"),
@@ -252,6 +253,13 @@ def parse_change(text):
         if key == "ctx" and value % 1024:
             die("ctx: a multiple of 1024", 2)
         return key, str(value)
+    if kind is float:
+        if not re.fullmatch(r"\d+(\.\d+)?", raw):
+            die(f"{key}: a number, got \"{raw}\"", 2)
+        lo, hi = allowed
+        if not lo <= float(raw) <= hi:
+            die(f"{key}={raw} out of range {lo}–{hi}", 2)
+        return key, raw
     if raw not in allowed:
         die(f"{key}: one of {', '.join(allowed)}", 2)
     return key, raw
@@ -261,8 +269,8 @@ def apply_changes(opts, changes):
     opts = list(opts)
     for key, value in changes:
         flags = KNOBS[key][0]
-        if key == "moe-cache" and not get(opts, ["--cpu-moe"]):
-            die("moe-cache works only with --cpu-moe (first n-cpu-moe=off)", 2)
+        if key in ("moe-cache", "moe-cpu-share") and not get(opts, ["--cpu-moe"]):
+            die(f"{key} works only with --cpu-moe (first n-cpu-moe=off)", 2)
         if key == "n-cpu-moe":
             if value is None:   # off → all experts in RAM + cache on the GPU
                 opts = [o for o in opts if o[0] not in flags]
@@ -270,7 +278,7 @@ def apply_changes(opts, changes):
                     opts.append(("--cpu-moe", None))
                 continue
             # the expert cache exists only in --cpu-moe mode
-            opts = [o for o in opts if o[0] not in ("--cpu-moe", "--moe-cache-mib")]
+            opts = [o for o in opts if o[0] not in ("--cpu-moe", "--moe-cache-mib", "--moe-cache-cpu-share")]
         replaced = False
         for i, (flag, _old) in enumerate(opts):
             if flag in flags:
