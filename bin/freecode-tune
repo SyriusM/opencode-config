@@ -727,7 +727,7 @@ def cmd_status():
     vals = knob_values(opts)
     print("\nallow-list (key = now; range — description):")
     for key, (_flags, kind, allowed, desc) in KNOBS.items():
-        span = f"{allowed[0]}–{allowed[1]}" if kind is int else "|".join(allowed)
+        span = f"{allowed[0]}–{allowed[1]}" if kind in (int, float) else "|".join(allowed)
         print(f"  {key} = {vals.get(key, '(llama.cpp default)')};  {span} — {desc}")
     print("\nbaseline (GOOD): " + (fmt(state["good"]) if state.get("good") else "none — run: freecode-tune bench"))
     try:
