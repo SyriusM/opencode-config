@@ -74,7 +74,8 @@ export default {
           try { src = readFileSync(join(dir, t), "utf8") } catch { continue }
           if (!/__name__\s*==\s*["']__main__["']/.test(src) && /^\s*(import|from)\s+pytest/m.test(src)) continue
           try {
-            const out = execFileSync("python3", [t], { cwd: dir, encoding: "utf8", timeout: 20000, stdio: ["ignore", "pipe", "pipe"] })
+            // no .pyc: same-size edits within one second left a stale cache and a false FAIL (task 27, 12-19)
+            const out = execFileSync("python3", [t], { cwd: dir, env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" }, encoding: "utf8", timeout: 20000, stdio: ["ignore", "pipe", "pipe"] })
             oks.push(`${t}: ${out.trim().split("\n").pop() ?? "OK"}`)
           } catch (e: any) {
             const out = `${e?.stdout ?? ""}${e?.stderr ?? ""}`.trim().split("\n")
