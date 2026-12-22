@@ -22,6 +22,8 @@ const LOG = join(HOME, ".mempalace", "hook_state", "tool_input_fix.log")
 const MAX_REPEAT = 2
 // from which STOP in a session the message says to end the turn without tools
 const STOP_ESCALATE = 3
+// 12-21: Nemotron-C3 ignored 42 STOPs in a row (same execute until the 900 s limit) — hard interrupt of the turn
+const STOP_ABORT = 8
 // home directory as a regex (no user name typed in): "home/user/…" and "/home/USER/…"
 const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 const HOME_NOSLASH_RE = new RegExp("^" + escRe(HOME.slice(1)) + "/", "i")
@@ -1040,6 +1042,12 @@ export default {
       const n = (stopCounts.get(sid) ?? 0) + 1
       if (stopCounts.size > 500) stopCounts.clear()
       stopCounts.set(sid, n)
+      if (n === STOP_ABORT && process.env.TOOL_INPUT_FIX_ABORT !== "off") {
+        log(`HARD-ABORT session=${sid} stops=${n}`)
+        Promise.resolve()
+          .then(() => ctx.session?.interrupt?.({ sessionID: sid }))
+          .catch((e: unknown) => log(`HARD-ABORT failed session=${sid}: ${String(e)}`))
+      }
       if (n < STOP_ESCALATE) return { n, text: base }
       return {
         n,
