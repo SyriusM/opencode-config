@@ -270,10 +270,10 @@ function fixMcp(tool: string, input: any): string[] {
       fixes.push("tabs-action-list")
     }
     if (/_evaluate$/.test(tool) && input.function === undefined) {
-      const src = input.expression ?? input.script ?? input.code ?? input.fn
+      const src = input.expression ?? input.script ?? input.code ?? input.fn ?? input.js
       if (typeof src === "string") {
         input.function = /^\s*(\(|async\b|function\b)/.test(src) ? src : `() => (${src})`
-        delete input.expression, delete input.script, delete input.code, delete input.fn
+        delete input.expression, delete input.script, delete input.code, delete input.fn, delete input.js
         fixes.push("evaluate-function")
       }
     }
