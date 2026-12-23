@@ -2,6 +2,7 @@ import { exec } from "node:child_process"
 import { Plugin, usePlugin } from "@opencode/plugin/tui"
 import { createSignal, Show } from "solid-js"
 import { FALLBACK_TARIFF, resolveTariff, type Tariff } from "./tariff.ts"
+import { readStrata, type StrataState } from "./strata.ts"
 
 // POWER-COST STATUSLINE (OpenCode V2, CLI plugin)
 // Running cost of the electricity used by the GPU (NVIDIA) since the TUI started (in the tariff currency), plus the card state.
@@ -31,7 +32,8 @@ const MODEL_UNITS: Record<string, string> = {
   "llama-small.service": "Qwen 4B",
   "llama-qwen38.service": "Qwen 27B",
   "llama-bonsai.service": "Bonsai 27B",
-  "llama-qwen4.service": "Qwen4 35B",
+  "llama-qwen4-strata.service": "Qwen4 35B (Strata)",
+  "llama-qwen4.service": "Qwen4 35B (llama.cpp)",
   "llama-qwen4-heretic.service": "Qwen4 Heretic",
   "llama-gemma4-q5.service": "Gemma 26B Q5",
 }
@@ -39,6 +41,7 @@ const MODEL_UNITS: Record<string, string> = {
 // Live speed: /slots on BACKEND ports (never proxy sockets — would wake a model).
 const SPEED_MS = 1_000
 const BACKEND_PORTS = [8132, 8148, 8104, 8116, 8086, 8120, 8094, 8096]
+const STRATA_PORT = 8164
 type Speed = { phase: "GEN" | "PROMPT"; tps: number; done: number; total?: number }
 const [speed, setSpeed] = createSignal<Speed | null>(null)
 const [lastSpeed, setLastSpeed] = createSignal<Speed | null>(null)
@@ -59,10 +62,16 @@ async function sampleLlamaPorts(): Promise<void> {
 }
 const prevSlot = new Map<number, { t: number; task: number; prompt: number; decoded: number }>()
 
+const [strata, setStrata] = createSignal<StrataState | null>(null)
+
 async function pollSpeed() {
   let current: Speed | null = null
-  await Promise.all(
-    [...BACKEND_PORTS, ...extraPorts].map(async (port) => {
+  await Promise.all([
+    readStrata(STRATA_PORT).then((s) => {
+      setStrata(s)
+      if (s.tps != null) current = { phase: "GEN", tps: s.tps, done: s.generated }
+    }),
+    ...[...BACKEND_PORTS, ...extraPorts].map(async (port) => {
       let slot: any
       try {
         const res = await fetch(`http://127.0.0.1:${port}/slots`, { signal: AbortSignal.timeout(400) })
@@ -94,7 +103,7 @@ async function pollSpeed() {
         current = { phase: "PROMPT", tps: (cur.prompt - prev.prompt) / dt, done: cur.prompt, total: slot.n_prompt_tokens }
       }
     }),
-  )
+  ])
   setSpeed(current)
   if (current) setLastSpeed(current)
 }
@@ -231,6 +240,8 @@ function speedText() {
       ? `generating ${pl(s.tps, 1)} tok/s (${s.done} tok)`
       : `reading prompt ${pl(s.tps, 0)} tok/s (${s.done}/${s.total ?? "?"})`
   }
+  const st = strata()
+  if (st?.busy) return st.generated > 0 ? "generating…" : `reading prompt (${st.promptTokens ?? "?"} tok)…`
   const l = lastSpeed()
   if (!l) return "tok/s: idle"
   return `idle · last ${l.phase === "GEN" ? "gen." : "prompt"} ${pl(l.tps, l.phase === "GEN" ? 1 : 0)} tok/s`
