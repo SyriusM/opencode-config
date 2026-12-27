@@ -29,6 +29,7 @@ cp "$PLUGINS/danger-guard/index.ts" "$WORK/danger-guard.ts"
 cp "$PLUGINS/work-mode/index.ts" "$WORK/work-mode.ts"
 cp "$PLUGINS/auto-thinking/index.ts" "$WORK/auto-thinking.ts"
 cp "$PLUGINS/adversary-guard/index.ts" "$WORK/adversary-guard.ts"
+cp "$PLUGINS/syntax-check/index.ts" "$WORK/syntax-check.ts"
 cp "$PLUGINS/edit-lines/lines.ts" "$WORK/edit-lines.ts"
 
 run() {
@@ -58,6 +59,7 @@ run work-mode "${NODE[@]}" "$HERE/work-mode.test.mjs" "$WORK/work-mode.ts"
 run auto-thinking "${NODE[@]}" "$HERE/auto-thinking.test.mjs" "$WORK/auto-thinking.ts"
 run adversary-guard "${NODE[@]}" "$HERE/adversary-guard.test.mjs" "$WORK/adversary-guard.ts"
 run edit-lines "${NODE[@]}" "$HERE/edit-lines.test.mjs" "$WORK/edit-lines.ts"
+run syntax-check "${NODE[@]}" "$HERE/syntax-check.test.mjs" "$WORK/syntax-check.ts"
 run freecode-tune python3 "$HERE/../freecode-tune.test.py"
 run freecode python3 "$HERE/../freecode.test.py"
 exit $fail

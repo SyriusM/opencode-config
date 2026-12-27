@@ -72,7 +72,7 @@ fi
 autotest() {
   local errors=0 py
   echo "Autotest"
-  for n in tool-input-fix lesson-draft palace-context error-hook auto-backup no-call-guard danger-guard site-lint-hook work-mode; do
+  for n in tool-input-fix lesson-draft palace-context error-hook auto-backup no-call-guard danger-guard site-lint-hook syntax-check work-mode; do
     if [ -f "$PLUGINS/$n/index.ts" ]; then ok "plugin $n"; else fail "missing plugin $n"; errors=$((errors+1)); fi
   done
   for f in palace-context audit-retention lesson-note agent-rule backup-copy freecode-tune site-lint; do
@@ -88,7 +88,7 @@ autotest() {
   if out="$(timeout 120 "$BIN/lesson-note" 2>&1)"; then ok "lesson-note: $(echo "$out" | tail -1)"
   else fail "lesson-note failed: $(echo "$out" | tail -2)"; errors=$((errors+1)); fi
   if command -v node >/dev/null && command -v npx >/dev/null; then
-    for n in tool-input-fix lesson-draft palace-context error-hook auto-backup no-call-guard danger-guard site-lint-hook work-mode; do
+    for n in tool-input-fix lesson-draft palace-context error-hook auto-backup no-call-guard danger-guard site-lint-hook syntax-check work-mode; do
       if npx -y esbuild "$PLUGINS/$n/index.ts" --log-level=error --outfile=/dev/null >/dev/null 2>&1; then ok "syntax $n"
       else fail "syntax error in $n"; errors=$((errors+1)); fi
     done
