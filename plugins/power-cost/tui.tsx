@@ -40,8 +40,8 @@ const MODEL_UNITS: Record<string, string> = {
 
 // Live speed: /slots on BACKEND ports (never proxy sockets — would wake a model).
 const SPEED_MS = 1_000
-const BACKEND_PORTS = [8132, 8148, 8104, 8116, 8086, 8120, 8094, 8096]
-const STRATA_PORT = 8164
+const BACKEND_PORTS = [8132, 8104, 8116, 8086, 8120, 8094, 8096]
+const STRATA_PORTS = [8164, 8148] // main model, uncensored (Heretic)
 type Speed = { phase: "GEN" | "PROMPT"; tps: number; done: number; total?: number }
 const [speed, setSpeed] = createSignal<Speed | null>(null)
 const [lastSpeed, setLastSpeed] = createSignal<Speed | null>(null)
@@ -67,7 +67,8 @@ const [strata, setStrata] = createSignal<StrataState | null>(null)
 async function pollSpeed() {
   let current: Speed | null = null
   await Promise.all([
-    readStrata(STRATA_PORT).then((s) => {
+    Promise.all(STRATA_PORTS.map(readStrata)).then((all) => {
+      const s = all.find((x) => x.busy) ?? all[0]
       setStrata(s)
       if (s.tps != null) current = { phase: "GEN", tps: s.tps, done: s.generated }
     }),
