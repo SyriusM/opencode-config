@@ -79,9 +79,13 @@ Minimum jest wyliczone z rozmiaru modelu i okna, **nie zmierzone na słabym sprz
 | Ubuntu 24.04 | przechodzi do końca, sesja freecode rusza; Node 18 z pakietów jest za stary, więc Node 22 z nodejs.org trafia do `~/.local/share/freecode/node` |
 | Fedora 45 (Python 3.15) | przechodzi do końca, sesja freecode rusza, ale **bez MemPalace** (na Pythonie 3.15 jeszcze się nie instaluje) |
 
+Pełna próba z prawdziwym modelem (Qwen3-4B, sam procesor, 8 GB RAM) przeszła w czystej maszynie wirtualnej z Ubuntu 24.04: pobranie modelu, usługi systemd, start na żądanie i użycie narzędzia. Pierwsza odpowiedź trwała tam kilka minut.
+
 Na co dzień całość działa na CachyOS (oparty na Archu).
 
-**Nic poza tym nie było testowane**, w tym inne dystrybucje, macOS i Windows. Windows bez WSL nie jest obsługiwany: skrypty potrzebują basha, `/proc` i linuksowych wydań llama.cpp. WSL2 może zadziałać, ale nikt tego nie próbował. Zgłoszenia mile widziane.
+**Nic poza tym nie było testowane**, w tym inne dystrybucje, macOS i Windows. Windows bez WSL nie jest obsługiwany: skrypty potrzebują basha, `/proc` i linuksowych wydań llama.cpp. Zgłoszenia mile widziane.
+
+**WSL2 jest przygotowany, ale niesprawdzony na prawdziwym Windowsie.** Powyższa maszyna wirtualna go udawała (windowsowe `npm` i `opencode` w `PATH`, `nvidia-smi` w `/usr/lib/wsl/lib`); CUDA wewnątrz WSL2 nie była sprawdzana. WSL2 dostaje tylko część RAM komputera (domyślnie połowę), więc skrypt może wybrać mniejszy model, niż komputer by udźwignął; zwiększ `memory=` w sekcji `[wsl2]` pliku `%UserProfile%\.wslconfig` i uruchom `wsl --shutdown`.
 
 Model startuje **na żądanie**: gniazdo `freecode-llama-proxy.socket` nasłuchuje na porcie, pierwsze zapytanie budzi `freecode-llama.service`, a po 15 min bezczynności serwer sam się wyłącza i zwalnia VRAM oraz RAM (ten sam układ co gniazda-proxy w naszym stacku). Pierwsze zapytanie po przerwie czeka, aż model się wczyta. `--idle N` zmienia czas, `--idle 0` = serwer działa stale. Wyłączenie na stałe: `systemctl --user disable --now freecode-llama-proxy.socket freecode-llama.service`; włączenie z powrotem: `systemctl --user enable --now freecode-llama-proxy.socket`. Pliki trafiają do `~/.local/share/freecode/` (`llama.cpp/`, `models/`). Na koniec skrypt robi próbę z narzędziem: model ma odczytać plik z losowym tekstem. Opcje: `--profile 35b|9b|4b`, `--backend cuda-13|cuda-12|vulkan|cpu`, `--llama-tag`, `--port`, `--url … --model …` (własny serwer), `--idle N`, `--no-smoke`.
 

@@ -79,9 +79,13 @@ The minimum is computed from the model and window size, **not measured on weak h
 | Ubuntu 24.04 | finishes, a freecode session starts; the packaged Node 18 is too old, so Node 22 from nodejs.org goes to `~/.local/share/freecode/node` |
 | Fedora 45 (Python 3.15) | finishes, a freecode session starts, but **without MemPalace** (it does not install on Python 3.15 yet) |
 
+A full run with a real model (Qwen3-4B, CPU only, 8 GB RAM) passed in a clean Ubuntu 24.04 virtual machine: model download, systemd units, start on demand and a tool call. The first answer took a few minutes there.
+
 Daily use is on CachyOS (Arch-based).
 
-**Nothing else has been tested**, including other distributions, macOS and Windows. Native Windows is not supported: the scripts need bash, `/proc` and Linux builds of llama.cpp. WSL2 might work, but nobody has tried it. Reports are welcome.
+**Nothing else has been tested**, including other distributions, macOS and Windows. Native Windows is not supported: the scripts need bash, `/proc` and Linux builds of llama.cpp. Reports are welcome.
+
+**WSL2 is prepared, but not tested on real Windows.** The virtual machine above imitated it (Windows `npm` and `opencode` in `PATH`, `nvidia-smi` in `/usr/lib/wsl/lib`); CUDA inside WSL2 was not checked. WSL2 gets only part of the computer's RAM (half by default), so the script may pick a smaller model than the computer could run; raise `memory=` under `[wsl2]` in `%UserProfile%\.wslconfig` and run `wsl --shutdown`.
 
 The model starts **on demand**: the `freecode-llama-proxy.socket` socket listens on the port, the first request wakes `freecode-llama.service`, and after 15 min idle the server stops itself and frees VRAM and RAM. The first request after a pause waits until the model loads. `--idle N` changes the time, `--idle 0` = always on. Disable for good: `systemctl --user disable --now freecode-llama-proxy.socket freecode-llama.service`; enable again: `systemctl --user enable --now freecode-llama-proxy.socket`. Files go to `~/.local/share/freecode/` (`llama.cpp/`, `models/`). At the end the script runs a tool test: the model has to read a file with random text. Options: `--profile 35b|9b|4b`, `--backend cuda-13|cuda-12|vulkan|cpu`, `--llama-tag`, `--port`, `--url … --model …` (your own server), `--idle N`, `--no-smoke`.
 

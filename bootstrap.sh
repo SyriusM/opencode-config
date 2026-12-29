@@ -22,6 +22,13 @@ set -euo pipefail
 # Everything in a function: with `curl | bash` bash reads the whole script before running anything,
 # so no program inside can “eat” the rest of the script from standard input.
 main() {
+# WSL2 appends the Windows PATH: npm or opencode from /mnt/c would look installed but cannot work here.
+# nvidia-smi comes from the Windows driver and lives outside the usual directories.
+WSL=0
+if [ -n "${WSL_DISTRO_NAME:-}" ] || grep -qi microsoft /proc/version 2>/dev/null; then
+  WSL=1
+  PATH="$(tr ':' '\n' <<<"$PATH" | grep -v '^/mnt/[a-z]/' | paste -sd: -):/usr/lib/wsl/lib"; export PATH
+fi
 REPO_URL="https://github.com/SyriusM/opencode-config"
 LLAMA_RELEASES="https://api.github.com/repos/ggml-org/llama.cpp/releases"
 # Pinned build: llama.cpp ships several nightly builds a day and changes defaults
@@ -123,6 +130,7 @@ fi
 
 # ── 1. hardware ─────────────────────────────────────────────────────────────────────────────
 echo "[bootstrap 1/6] Hardware"
+if [ "$WSL" = 1 ]; then ok "WSL2 (Windows programs in PATH are ignored)"; fi
 RAM_GIB=$(( $(sed -n 's/^MemTotal: *\([0-9]*\) kB/\1/p' /proc/meminfo) / 1048576 ))
 GPU="none"; VRAM_MIB=0; DRIVER=0; IGPU=""
 if command -v nvidia-smi >/dev/null && q="$(nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader,nounits 2>/dev/null | head -1)" && [ -n "$q" ]; then
@@ -206,6 +214,7 @@ if [ -z "$URL" ]; then
   if [ "$BACKEND" = vulkan ]; then ok "the card (or the CPU alone) will be chosen by a measurement after the model download"
   elif [ "$VERIFIED" = 1 ]; then ok "this setup is verified (RTX 3080 10 GB + 32 GB RAM)"
   else warn "this setup has NOT been tested on such hardware yet — llama.cpp --fit picks the GPU/RAM split; please report the result"; fi
+  if [ "$WSL" = 1 ] && [ "$PROFILE" != 35b ]; then warn "WSL2 sees only part of the computer's RAM (half by default) — to allow a bigger model set memory= under [wsl2] in %UserProfile%\\.wslconfig, then run: wsl --shutdown"; fi
   [ "$PROFILE" = 4b ] && warn "the 4B model is weak at working with tools — with ≥ 14 GB RAM choose --profile 9b"
 fi
 [ "$KEEP" = 1 ] && echo "  plan: current server $URL (model $MODEL) — no llama.cpp or model; then opencode, plugins and ~/bin (overwritten files get a .bak-* backup)"
@@ -215,10 +224,23 @@ fi
 echo "[bootstrap 2/6] Requirements"
 missing=()
 for c in curl git python3 node npm tar; do command -v "$c" >/dev/null || missing+=("$c"); done
+# llama.cpp releases need the OpenMP library, which a minimal Ubuntu/Debian does not have
+if [ -z "$URL" ] && ! PATH="$PATH:/usr/sbin:/sbin" ldconfig -p 2>/dev/null | grep 'libgomp\.so\.1' >/dev/null; then missing+=(libgomp); fi
+# Ubuntu/Debian: npm from apt pulls ~550 packages (0.7 GB), often with a Node that is too old anyway —
+# without it the official Node build (~55 MB) is used below
+get_node=0
+if command -v apt-get >/dev/null && [ "$(uname -m)" = x86_64 ] && [[ " ${missing[*]} " == *" npm "* ]]; then
+  get_node=1; kept=()
+  for c in "${missing[@]}"; do case "$c" in node|npm) ;; *) kept+=("$c") ;; esac; done
+  missing=("${kept[@]}")
+fi
+python3 -c 'import ensurepip' 2>/dev/null || ! command -v apt-get >/dev/null || missing+=(python3-venv)
 if [ ${#missing[@]} -gt 0 ]; then
   pkgs=("${missing[@]/node/nodejs}"); refresh=()
+  if command -v apt-get >/dev/null; then pkgs=("${pkgs[@]/libgomp/libgomp1}")
+  elif command -v pacman >/dev/null; then pkgs=("${pkgs[@]/libgomp/gcc-libs}"); fi
   if command -v pacman >/dev/null; then cmd=(sudo pacman -S --needed --noconfirm "${pkgs[@]}")
-  elif command -v apt-get >/dev/null; then cmd=(sudo apt-get install -y "${pkgs[@]}" python3-venv)
+  elif command -v apt-get >/dev/null; then cmd=(sudo apt-get install -y "${pkgs[@]}")
     refresh=(sudo apt-get update -q)   # a fresh system has no package lists yet
   elif command -v dnf >/dev/null; then cmd=(sudo dnf install -y "${pkgs[@]}")
   else fail "missing: ${missing[*]} — install them with your package manager and run again"; fi
@@ -228,12 +250,12 @@ if [ ${#missing[@]} -gt 0 ]; then
 fi
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))' || fail "Python ≥ 3.10 required"
 node_major() { node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0; }
-if [ "$(node_major)" -lt 20 ]; then
+if [ "$get_node" = 1 ] || [ "$(node_major)" -lt 20 ]; then
   # e.g. Ubuntu 24.04 packages Node 18: official build from nodejs.org in our own directory, the system one stays
   node_dir="$DATA/node"
   if [ ! -x "$node_dir/bin/node" ]; then
-    [ "$(uname -m)" = x86_64 ] || fail "Node ≥ 20 required (found $(node --version)) — install it and run again"
-    yes_no "Node $(node --version) is too old (≥ 20 needed). Download Node 22 from nodejs.org to $node_dir (~55 MB)?" || fail "Node ≥ 20 required"
+    [ "$(uname -m)" = x86_64 ] || fail "Node ≥ 20 required (found: $(node --version 2>/dev/null || echo none)) — install it and run again"
+    yes_no "Node ≥ 20 with npm is needed (found: $(node --version 2>/dev/null || echo none)). Download Node 22 from nodejs.org to $node_dir (~55 MB)?" || fail "Node ≥ 20 required"
     dist="https://nodejs.org/dist/latest-v22.x"
     read -r node_sum node_pkg < <(curl -fsSL -m 30 "$dist/SHASUMS256.txt" | grep -E ' node-v22[0-9.]*-linux-x64\.tar\.gz$') || fail "could not read the Node version list from nodejs.org"
     download "$dist/$node_pkg" "$DATA/$node_pkg" "$node_sum" || fail "Node download interrupted — run again, it resumes"
@@ -288,7 +310,7 @@ for a in json.load(sys.stdin)['assets']:
     done
     rm -rf "$DATA/download"
   fi
-  "$LLAMA_DIR/llama-server" --version >/dev/null 2>&1 || fail "$LLAMA_DIR/llama-server does not start"
+  "$LLAMA_DIR/llama-server" --version >/dev/null 2>&1 || fail "$LLAMA_DIR/llama-server does not start: $("$LLAMA_DIR/llama-server" --version 2>&1 | head -1)"
   ok "llama.cpp $tag ($BACKEND) in $LLAMA_DIR"
 
   if [ ! -f "$MODEL_FILE" ]; then
