@@ -791,7 +791,7 @@ def main(argv):
     elif cmd == "try" and rest: cmd_try(rest)
     elif cmd == "rollback": cmd_rollback()
     elif cmd == "rebase": cmd_rebase()
-    else: die(f"nieznane polecenie: {' '.join(argv)} (freecode-tune --help)", 2)
+    else: die(f"unknown command: {' '.join(argv)} (freecode-tune --help)", 2)
 
 
 if __name__ == "__main__":

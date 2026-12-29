@@ -203,7 +203,7 @@ set_flags
 if [ -z "$URL" ]; then
   echo "  plan: llama.cpp $BACKEND, model $HF_FILE (~$SIZE_GB GB)"
   echo "        flags: $(quote "${FLAGS[@]}")"
-  if [ "$BACKEND" = vulkan ]; then ok "karta (albo samo CPU) zostanie wybrana pomiarem po pobraniu modelu"
+  if [ "$BACKEND" = vulkan ]; then ok "the card (or the CPU alone) will be chosen by a measurement after the model download"
   elif [ "$VERIFIED" = 1 ]; then ok "this setup is verified (RTX 3080 10 GB + 32 GB RAM)"
   else warn "this setup has NOT been tested on such hardware yet — llama.cpp --fit picks the GPU/RAM split; please report the result"; fi
   [ "$PROFILE" = 4b ] && warn "the 4B model is weak at working with tools — with ≥ 14 GB RAM choose --profile 9b"
@@ -216,16 +216,33 @@ echo "[bootstrap 2/6] Requirements"
 missing=()
 for c in curl git python3 node npm tar; do command -v "$c" >/dev/null || missing+=("$c"); done
 if [ ${#missing[@]} -gt 0 ]; then
-  pkgs=("${missing[@]/node/nodejs}")
+  pkgs=("${missing[@]/node/nodejs}"); refresh=()
   if command -v pacman >/dev/null; then cmd=(sudo pacman -S --needed --noconfirm "${pkgs[@]}")
   elif command -v apt-get >/dev/null; then cmd=(sudo apt-get install -y "${pkgs[@]}" python3-venv)
+    refresh=(sudo apt-get update -q)   # a fresh system has no package lists yet
   elif command -v dnf >/dev/null; then cmd=(sudo dnf install -y "${pkgs[@]}")
   else fail "missing: ${missing[*]} — install them with your package manager and run again"; fi
   yes_no "Missing: ${missing[*]}. Run: ${cmd[*]}?" || fail "cannot continue without ${missing[*]}"
-  "${cmd[@]}"
+  [ ${#refresh[@]} -eq 0 ] || "${refresh[@]}" >/dev/null || warn "could not refresh the package lists — trying anyway"
+  "${cmd[@]}" || fail "package installation failed: ${cmd[*]}"
 fi
-python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))' || fail "potrzebny Python ≥ 3.10"
-[ "$(node -p 'process.versions.node.split(".")[0]')" -ge 20 ] || fail "Node ≥ 20 required (found $(node --version))"
+python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))' || fail "Python ≥ 3.10 required"
+node_major() { node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0; }
+if [ "$(node_major)" -lt 20 ]; then
+  # e.g. Ubuntu 24.04 packages Node 18: official build from nodejs.org in our own directory, the system one stays
+  node_dir="$DATA/node"
+  if [ ! -x "$node_dir/bin/node" ]; then
+    [ "$(uname -m)" = x86_64 ] || fail "Node ≥ 20 required (found $(node --version)) — install it and run again"
+    yes_no "Node $(node --version) is too old (≥ 20 needed). Download Node 22 from nodejs.org to $node_dir (~55 MB)?" || fail "Node ≥ 20 required"
+    dist="https://nodejs.org/dist/latest-v22.x"
+    read -r node_sum node_pkg < <(curl -fsSL -m 30 "$dist/SHASUMS256.txt" | grep -E ' node-v22[0-9.]*-linux-x64\.tar\.gz$') || fail "could not read the Node version list from nodejs.org"
+    download "$dist/$node_pkg" "$DATA/$node_pkg" "$node_sum" || fail "Node download interrupted — run again, it resumes"
+    mkdir -p "$node_dir" && tar -xzf "$DATA/$node_pkg" -C "$node_dir" --strip-components=1 || { rm -rf "$node_dir"; fail "could not unpack $node_pkg"; }
+    rm -f "$DATA/$node_pkg"
+  fi
+  export PATH="$node_dir/bin:$PATH" NPM_CONFIG_PREFIX="$HOME/.npm-global"; hash -r
+  [ "$(node_major)" -ge 20 ] || fail "Node ≥ 20 required (found $(node --version))"
+fi
 ok "python3 $(python3 -c 'import platform; print(platform.python_version())'), node $(node --version), git, curl"
 
 # ── 3. llama.cpp + model ─────────────────────────────────────────────────────────────────────
@@ -266,7 +283,7 @@ for a in json.load(sys.stdin)['assets']:
     print(a['name'], (a.get('digest') or '').removeprefix('sha256:'))" 2>/dev/null || true)"
     for pkg in "llama-$tag-bin-$suffix.tar.gz" ${extra:+"${extra}llama-$tag-bin-$suffix.tar.gz"}; do
       download "https://github.com/ggml-org/llama.cpp/releases/download/$tag/$pkg" "$DATA/download/$pkg" \
-        "$(awk -v n="$pkg" '$1==n {print $2}' <<<"$digests")" || fail "pobieranie $pkg przerwane"
+        "$(awk -v n="$pkg" '$1==n {print $2}' <<<"$digests")" || fail "download of $pkg interrupted — run again, it resumes"
       mkdir -p "$LLAMA_DIR"; tar xzf "$DATA/download/$pkg" -C "$LLAMA_DIR" --strip-components=1
     done
     rm -rf "$DATA/download"
@@ -276,7 +293,7 @@ for a in json.load(sys.stdin)['assets']:
 
   if [ ! -f "$MODEL_FILE" ]; then
     yes_no "Download the model $HF_FILE from Hugging Face (~$SIZE_GB GB)?" || fail "freecode cannot run without a model"
-    download "$HF/$HF_REPO/resolve/main/$HF_FILE" "$MODEL_FILE" "$(hf_sha256 "$HF/$HF_REPO/resolve/main/$HF_FILE")" || fail "model download interrupted — run again, it resumes where it stoppedwania"
+    download "$HF/$HF_REPO/resolve/main/$HF_FILE" "$MODEL_FILE" "$(hf_sha256 "$HF/$HF_REPO/resolve/main/$HF_FILE")" || fail "model download interrupted — run again, it resumes where it stopped"
   fi
   ok "model $MODEL_FILE"
 
@@ -437,16 +454,24 @@ fi
 
 # ── 4. opencode ──────────────────────────────────────────────────────────────────────────────
 echo "[bootstrap 4/6] opencode"
-if ! command -v opencode >/dev/null; then
-  if ! npm i -g @opencode/cli >/dev/null 2>&1; then
+# npm 12 blocks install scripts by default; without its postinstall opencode is only a stub (“Exec format error”)
+npm_opencode() { npm i -g --allow-scripts=@opencode/cli @opencode/cli; }
+export PATH="$PATH:$HOME/.npm-global/bin"
+if ! opencode --version >/dev/null 2>&1; then
+  if ! npm_opencode >/dev/null 2>&1; then
     # no rights to the global npm directory: install to ~/.npm-global, no sudo
     npm config set prefix "$HOME/.npm-global"
-    export PATH="$HOME/.npm-global/bin:$PATH"
-    npm i -g @opencode/cli >/dev/null
-    warn "opencode is in ~/.npm-global/bin — add this directory to PATH in your shell profile"
+    npm_opencode >/dev/null || fail "npm could not install @opencode/cli"
+  fi
+  hash -r
+  if ! opencode --version >/dev/null 2>&1; then
+    oc_pkg="$(npm root -g)/@opencode/cli"
+    [ ! -f "$oc_pkg/postinstall.mjs" ] || (cd "$oc_pkg" && node ./postinstall.mjs) >/dev/null 2>&1 || true
   fi
 fi
+opencode --version >/dev/null 2>&1 || fail "opencode is installed but does not start: $(opencode --version 2>&1 | head -1)"
 ok "opencode $(opencode --version 2>&1 | tail -1)"
+case "$(command -v opencode)" in "$HOME/.npm-global/"*) warn "opencode is in ~/.npm-global/bin — add this directory to PATH in your shell profile" ;; esac
 
 # ── 5. repo + freecode + wtyczki ─────────────────────────────────────────────────────────────
 echo "[bootstrap 5/6] opencode-config (installer steps follow)"

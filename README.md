@@ -70,6 +70,19 @@ The minimum is computed from the model and window size, **not measured on weak h
 
 **Only the RTX 3080 10 GB + 32 GB RAM setup is verified** (35B, ~118 tok/s chat). On other hardware the script says so plainly and leaves the GPU/RAM layer split to llama.cpp `--fit`. The llama.cpp build is pinned (`LLAMA_TAG` in the script), because nightly releases change defaults.
 
+**Tested systems.** `bootstrap.sh` was run in clean x86_64 containers on 2026-12-29 with a mock model server (`--url`), so the model download, GPU detection and systemd units were not covered:
+
+| System | Result |
+|---|---|
+| Arch Linux | finishes, a freecode session starts |
+| Debian 13 | finishes, a freecode session starts |
+| Ubuntu 24.04 | finishes, a freecode session starts; the packaged Node 18 is too old, so Node 22 from nodejs.org goes to `~/.local/share/freecode/node` |
+| Fedora 45 (Python 3.15) | finishes, a freecode session starts, but **without MemPalace** (it does not install on Python 3.15 yet) |
+
+Daily use is on CachyOS (Arch-based).
+
+**Nothing else has been tested**, including other distributions, macOS and Windows. Native Windows is not supported: the scripts need bash, `/proc` and Linux builds of llama.cpp. WSL2 might work, but nobody has tried it. Reports are welcome.
+
 The model starts **on demand**: the `freecode-llama-proxy.socket` socket listens on the port, the first request wakes `freecode-llama.service`, and after 15 min idle the server stops itself and frees VRAM and RAM. The first request after a pause waits until the model loads. `--idle N` changes the time, `--idle 0` = always on. Disable for good: `systemctl --user disable --now freecode-llama-proxy.socket freecode-llama.service`; enable again: `systemctl --user enable --now freecode-llama-proxy.socket`. Files go to `~/.local/share/freecode/` (`llama.cpp/`, `models/`). At the end the script runs a tool test: the model has to read a file with random text. Options: `--profile 35b|9b|4b`, `--backend cuda-13|cuda-12|vulkan|cpu`, `--llama-tag`, `--port`, `--url … --model …` (your own server), `--idle N`, `--no-smoke`.
 
 **Calibration (Vulkan).** Vulkan sees every card at once, including CPU graphics, and a weak integrated GPU can be slower than the CPU alone (Radeon 610M: 35B 8.7 tok/s, CPU 15.5). So after the model download bootstrap measures each card and the CPU alone with `llama-bench` and takes the fastest. It also measures time spent waiting for memory (PSI), because with too little RAM the result measures swap, not the card. The report goes to `~/.local/share/freecode/tune-report.json`.

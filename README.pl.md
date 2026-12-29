@@ -70,6 +70,19 @@ Minimum jest wyliczone z rozmiaru modelu i okna, **nie zmierzone na słabym sprz
 
 **Sprawdzony jest tylko zestaw RTX 3080 10 GB + 32 GB RAM** (35B, ~118 tok/s w czacie). Przy innym sprzęcie skrypt mówi to wprost, a rozkład warstw między GPU i RAM zostawia `--fit` llama.cpp. Build llama.cpp jest przypięty (`LLAMA_TAG` w skrypcie), bo nocne wydania zmieniają ustawienia domyślne.
 
+**Sprawdzone systemy.** `bootstrap.sh` uruchomiono 2026-12-29 w czystych kontenerach x86_64 z atrapą serwera modelu (`--url`), więc próba nie objęła pobierania modelu, wykrywania karty ani usług systemd:
+
+| System | Wynik |
+|---|---|
+| Arch Linux | przechodzi do końca, sesja freecode rusza |
+| Debian 13 | przechodzi do końca, sesja freecode rusza |
+| Ubuntu 24.04 | przechodzi do końca, sesja freecode rusza; Node 18 z pakietów jest za stary, więc Node 22 z nodejs.org trafia do `~/.local/share/freecode/node` |
+| Fedora 45 (Python 3.15) | przechodzi do końca, sesja freecode rusza, ale **bez MemPalace** (na Pythonie 3.15 jeszcze się nie instaluje) |
+
+Na co dzień całość działa na CachyOS (oparty na Archu).
+
+**Nic poza tym nie było testowane**, w tym inne dystrybucje, macOS i Windows. Windows bez WSL nie jest obsługiwany: skrypty potrzebują basha, `/proc` i linuksowych wydań llama.cpp. WSL2 może zadziałać, ale nikt tego nie próbował. Zgłoszenia mile widziane.
+
 Model startuje **na żądanie**: gniazdo `freecode-llama-proxy.socket` nasłuchuje na porcie, pierwsze zapytanie budzi `freecode-llama.service`, a po 15 min bezczynności serwer sam się wyłącza i zwalnia VRAM oraz RAM (ten sam układ co gniazda-proxy w naszym stacku). Pierwsze zapytanie po przerwie czeka, aż model się wczyta. `--idle N` zmienia czas, `--idle 0` = serwer działa stale. Wyłączenie na stałe: `systemctl --user disable --now freecode-llama-proxy.socket freecode-llama.service`; włączenie z powrotem: `systemctl --user enable --now freecode-llama-proxy.socket`. Pliki trafiają do `~/.local/share/freecode/` (`llama.cpp/`, `models/`). Na koniec skrypt robi próbę z narzędziem: model ma odczytać plik z losowym tekstem. Opcje: `--profile 35b|9b|4b`, `--backend cuda-13|cuda-12|vulkan|cpu`, `--llama-tag`, `--port`, `--url … --model …` (własny serwer), `--idle N`, `--no-smoke`.
 
 **Kalibracja (Vulkan).** Vulkan widzi naraz każdą kartę, także grafikę w procesorze, a słaba zintegrowana bywa wolniejsza od samego CPU (Radeon 610M: 35B 8,7 tok/s, CPU 15,5). Dlatego po pobraniu modelu bootstrap mierzy `llama-bench` każdą kartę i samo CPU i bierze najszybsze. Do tego mierzy czas czekania na pamięć (PSI), bo przy braku RAM wynik mierzy swap, a nie kartę. Raport trafia do `~/.local/share/freecode/tune-report.json`.

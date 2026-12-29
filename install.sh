@@ -72,7 +72,7 @@ fi
 autotest() {
   local errors=0 py
   echo "Autotest"
-  for n in tool-input-fix lesson-draft palace-context error-hook auto-backup no-call-guard danger-guard site-lint-hook syntax-check work-mode; do
+  for n in tool-input-fix lesson-draft palace-context error-hook auto-backup no-call-guard danger-guard site-lint-hook syntax-check work-mode edit-lines power-cost; do
     if [ -f "$PLUGINS/$n/index.ts" ]; then ok "plugin $n"; else fail "missing plugin $n"; errors=$((errors+1)); fi
   done
   for f in palace-context audit-retention lesson-note agent-rule backup-copy freecode-tune site-lint; do
@@ -88,9 +88,13 @@ autotest() {
   if out="$(timeout 120 "$BIN/lesson-note" 2>&1)"; then ok "lesson-note: $(echo "$out" | tail -1)"
   else fail "lesson-note failed: $(echo "$out" | tail -2)"; errors=$((errors+1)); fi
   if command -v node >/dev/null && command -v npx >/dev/null; then
-    for n in tool-input-fix lesson-draft palace-context error-hook auto-backup no-call-guard danger-guard site-lint-hook syntax-check work-mode; do
-      if npx -y esbuild "$PLUGINS/$n/index.ts" --log-level=error --outfile=/dev/null >/dev/null 2>&1; then ok "syntax $n"
-      else fail "syntax error in $n"; errors=$((errors+1)); fi
+    for n in tool-input-fix lesson-draft palace-context error-hook auto-backup no-call-guard danger-guard site-lint-hook syntax-check work-mode edit-lines power-cost; do
+      # --bundle also resolves relative imports, so a file missing next to index.ts is an error too
+      for f in "$PLUGINS/$n"/index.ts "$PLUGINS/$n"/tui.tsx; do
+        [ -f "$f" ] || continue
+        if out="$(npx -y esbuild "$f" --bundle --packages=external --platform=node --format=esm --jsx=preserve --log-level=error --outfile=/dev/null 2>&1)"; then ok "syntax $n/$(basename "$f")"
+        else fail "$n/$(basename "$f"): $(grep -m1 -i error <<<"$out" || tail -1 <<<"$out")"; errors=$((errors+1)); fi
+      done
     done
   else warn "no node/npx — skipping the plugin syntax check"; fi
   if command -v opencode >/dev/null; then ok "opencode: $(opencode --version 2>&1 | tail -1)"
@@ -117,11 +121,19 @@ done
 if [ -n "$PY" ]; then
   ok "MemPalace found: $PY"
 elif yes_no "MemPalace not found. Create a venv in $DEFAULT_VENV and install mempalace from PyPI?" t; then
-  python3 -m venv "$DEFAULT_VENV"
-  "$DEFAULT_VENV/bin/pip" install -q --upgrade pip
-  "$DEFAULT_VENV/bin/pip" install -q mempalace
-  PY="$DEFAULT_VENV/bin/python"
-  ok "installed mempalace $("$PY" -m pip show mempalace 2>/dev/null | sed -n 's/^Version: //p')"
+  # MemPalace is optional: when it cannot be built (e.g. no numpy wheel for a brand-new Python) the rest still installs
+  mkdir -p "$(dirname "$DEFAULT_VENV")"
+  for base in python3 python3.13 python3.12 python3.11; do
+    command -v "$base" >/dev/null || continue
+    if "$base" -m venv --clear "$DEFAULT_VENV" && "$DEFAULT_VENV/bin/pip" install -q --upgrade pip &&
+       "$DEFAULT_VENV/bin/pip" install -q mempalace; then PY="$DEFAULT_VENV/bin/python"; break; fi >"$DEFAULT_VENV.log" 2>&1
+  done
+  if [ -n "$PY" ]; then ok "installed mempalace $("$PY" -m pip show mempalace 2>/dev/null | sed -n 's/^Version: //p')"
+  else
+    PY="$(command -v python3)"
+    warn "MemPalace did not install on Python $(python3 -c 'import platform; print(platform.python_version())') — continuing without it (log: $DEFAULT_VENV.log)"
+    warn "to add it later: install python3.13 or python3.12 and run install.sh again"
+  fi
 else
   PY="$(command -v python3)"
   warn "without MemPalace: palace-context and lesson-note stay silent (the self-repair plugins work)"
@@ -206,8 +218,8 @@ install_file() { # install_file source target mode
 }
 for d in "$REPO"/plugins/*/; do
   n="$(basename "$d")"
-  for f in index.ts tui.tsx tariff.ts package.json; do  # tui.tsx + package.json: plugins with a TUI part
-    [ -f "$d/$f" ] && install_file "$d/$f" "$PLUGINS/$n/$f" 644
+  for f in "$d"*.ts "$d"*.tsx "$d"package.json; do  # every source file: index.ts may import its neighbours
+    [ -f "$f" ] && install_file "$f" "$PLUGINS/$n/$(basename "$f")" 644
   done
   ok "plugin $n"
 done
